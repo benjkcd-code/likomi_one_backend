@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Administration — codes professeurs</title>
+<style>
+  :root {
+    --jaune: #ffc400;
+    --jaune-fonce: #e0aa00;
+    --encre: #16181d;
+    --gris: #5c6370;
+    --ligne: #cfd8e3;
+    --rouge-marge: #f2b8b8;
+    --fond: #fbfcfe;
+    --ok: #177245;
+    --erreur: #b3261e;
+    --rayon: 10px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+    color: var(--encre);
+    background: var(--fond);
+    background-image:
+      repeating-linear-gradient(to bottom, transparent 0 31px, var(--ligne) 31px 32px);
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 24px 28px 18px;
+    background: #fff;
+    border-bottom: 3px solid var(--encre);
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: -.2px; }
+  header .sous-titre { color: var(--gris); font-size: 13px; }
+  .badge {
+    display: inline-block;
+    padding: 3px 9px;
+    border: 2px solid var(--encre);
+    border-radius: 999px;
+    background: var(--jaune);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+  }
+  main {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 24px 20px 64px;
+    border-left: 2px solid var(--rouge-marge);
+    border-right: 1px solid #e8edf3;
+    background: rgba(255, 255, 255, .72);
+  }
+  .grille {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+  section.carte {
+    background: #fff;
+    border: 2px solid var(--encre);
+    border-radius: var(--rayon);
+    padding: 18px 18px 20px;
+    box-shadow: 4px 4px 0 rgba(22, 24, 29, .12);
+  }
+  section.carte > h2 {
+    margin: 0 0 4px;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  section.carte > h2 .puce {
+    display: inline-grid;
+    place-items: center;
+    width: 22px; height: 22px;
+    border: 2px solid var(--encre);
+    border-radius: 50%;
+    background: var(--jaune);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .aide { margin: 0 0 14px; color: var(--gris); font-size: 13px; line-height: 1.45; }
+  label { display: block; font-size: 12px; font-weight: 600; margin: 0 0 5px; }
+  select, input[type="text"], input[type="search"] {
+    width: 100%;
+    padding: 10px 12px;
+    border: 2px solid #cbd3dd;
+    border-radius: 8px;
+    font-size: 14px;
+    font-family: inherit;
+    background: #fff;
+    color: var(--encre);
+  }
+  select:focus, input:focus { outline: 3px solid rgba(255, 196, 0, .5); border-color: var(--encre); }
+  .champ { margin-bottom: 12px; }
+  button {
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 11px 16px;
+    border: 2px solid var(--encre);
+    border-radius: 8px;
+    background: var(--jaune);
+    color: var(--encre);
+    cursor: pointer;
+    transition: transform .06s ease, background .12s ease;
+  }
+  button:hover:not(:disabled) { background: var(--jaune-fonce); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  button.discret { background: #fff; font-weight: 600; padding: 7px 12px; font-size: 12px; }
+  .resultat {
+    margin-top: 14px;
+    border: 2px dashed #b9c3cf;
+    border-radius: 8px;
+    padding: 14px;
+    background: #fdfaf0;
+    display: none;
+  }
+  .resultat.visible { display: block; }
+  .resultat .code {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    margin: 2px 0 6px;
+  }
+  .resultat .meta { font-size: 12.5px; color: var(--gris); line-height: 1.5; }
+  .resultat .actions { margin-top: 10px; display: flex; gap: 8px; }
+  .message {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    display: none;
+  }
+  .message.erreur { display: block; background: #fdecea; color: var(--erreur); border: 1px solid #f5c2bd; }
+  .message.succes { display: block; background: #e8f5ee; color: var(--ok); border: 1px solid #b7dfc9; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #e6ebf1; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--gris); }
+  tbody tr:hover { background: #fffdf5; cursor: pointer; }
+  .mono { font-family: ui-monospace, Consolas, monospace; }
+  .vide { color: var(--gris); font-style: italic; }
+  .pied { margin-top: 22px; font-size: 12px; color: var(--gris); line-height: 1.6; }
+  @media (max-width: 520px) {
+    header { padding: 18px 16px 14px; }
+    main { padding: 16px 12px 48px; border-left-width: 1px; }
+    .resultat .code { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Administration — codes professeurs</h1>
+    <div class="sous-titre">Génération des codes d'inscription et de reconnexion</div>
+  </div>
+  <span class="badge">Développement</span>
+</header>
+
+<main>
+  <div class="grille">
+    <section class="carte">
+      <h2><span class="puce">1</span> Code d'inscription</h2>
+      <p class="aide">À remettre à un nouveau professeur. Il crée son compte et rejoint l'établissement en une seule fois.</p>
+      <form id="form-inscription">
+        <div class="champ">
+          <label for="school">Établissement</label>
+          <select id="school" required>
+            <option value="">Chargement…</option>
+          </select>
+        </div>
+        <div class="champ">
+          <label for="days-inscription">Durée de validité</label>
+          <select id="days-inscription">
+            <option value="7">7 jours</option>
+            <option value="30">30 jours</option>
+            <option value="90" selected>90 jours</option>
+            <option value="180">180 jours</option>
+            <option value="365">365 jours</option>
+          </select>
+        </div>
+        <button type="submit" id="btn-inscription">Générer le code</button>
+      </form>
+      <div class="message" id="message-inscription"></div>
+      <div class="resultat" id="resultat-inscription">
+        <div class="meta">Code d'inscription</div>
+        <div class="code" id="code-inscription">—</div>
+        <div class="meta" id="meta-inscription"></div>
+        <div class="actions">
+          <button type="button" class="discret" data-copie="code-inscription">Copier</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="carte">
+      <h2><span class="puce">2</span> Code de reconnexion</h2>
+      <p class="aide">À remettre à un professeur déjà inscrit. Le code est à usage unique, sans SMS ni mot de passe.</p>
+      <form id="form-reconnexion">
+        <div class="champ">
+          <label for="contact">Professeur (téléphone ou e-mail)</label>
+          <input type="text" id="contact" list="liste-contacts" autocomplete="off"
+                 placeholder="+242… ou adresse e-mail" required>
+          <datalist id="liste-contacts"></datalist>
+        </div>
+        <div class="champ">
+          <label for="days-reconnexion">Durée de validité</label>
+          <select id="days-reconnexion">
+            <option value="7">7 jours</option>
+            <option value="30" selected>30 jours</option>
+            <option value="90">90 jours</option>
+            <option value="365">365 jours</option>
+          </select>
+        </div>
+        <button type="submit" id="btn-reconnexion">Générer le code</button>
+      </form>
+      <div class="message" id="message-reconnexion"></div>
+      <div class="resultat" id="resultat-reconnexion">
+        <div class="meta">Code de reconnexion</div>
+        <div class="code" id="code-reconnexion">—</div>
+        <div class="meta" id="meta-reconnexion"></div>
+        <div class="actions">
+          <button type="button" class="discret" data-copie="code-reconnexion">Copier</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="carte" style="margin-top:20px">
+    <h2><span class="puce">3</span> Professeurs inscrits</h2>
+    <p class="aide">Cliquez sur une ligne pour reprendre son contact dans le formulaire de reconnexion.</p>
+    <div class="message" id="message-professeurs"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Nom</th>
+          <th>Téléphone</th>
+          <th>E-mail</th>
+          <th>Inscrit le</th>
+        </tr>
+      </thead>
+      <tbody id="corps-professeurs">
+        <tr><td colspan="4" class="vide">Chargement…</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <p class="pied">
+    Interface de développement : aucune authentification n'est appliquée et elle n'est servie que lorsque
+    <span class="mono">APP_ENV=development</span>. Le code en clair n'est affiché qu'une seule fois ; seul son
+    empreinte SHA-256 est conservée en base.
+    <br>
+    Ouvrez de préférence <span class="mono">http://localhost:8080/admin</span>. Depuis un autre serveur
+    statique, l'API est visée sur <span class="mono">http://localhost:8080</span>, modifiable avec
+    <span class="mono">?api=http://localhost:8080</span>.
+  </p>
+</main>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+
+  // L'API écoute sur le port 8080. Quand la page est ouverte depuis un autre
+  // serveur (par exemple Live Server sur 5500), les appels doivent viser l'API
+  // explicitement : ?api=http://localhost:8080 permet de forcer la cible.
+  const BASE_API = (() => {
+    const force = new URLSearchParams(window.location.search).get("api");
+    if (force) { return force.replace(/\/+$/, ""); }
+    if (window.location.port === "8080") { return ""; }
+    return "http://localhost:8080";
+  })();
+
+  async function appelApi(chemin, options) {
+    let reponse;
+    try {
+      reponse = await fetch(BASE_API + chemin, Object.assign({
+        headers: { "Content-Type": "application/json" },
+      }, options || {}));
+    } catch (_) {
+      throw new Error("API injoignable sur " + (BASE_API || window.location.origin) +
+        ". Lancez « go run ./cmd/api » ou ouvrez http://localhost:8080/admin.");
+    }
+    let donnees = null;
+    try { donnees = await reponse.json(); } catch (_) { donnees = null; }
+    if (!reponse.ok) {
+      const code = donnees && donnees.error ? donnees.error : "http_" + reponse.status;
+      throw new Error(libelleErreur(code));
+    }
+    return donnees;
+  }
+
+  function libelleErreur(code) {
+    const libelles = {
+      invalid_request: "Les informations saisies sont invalides.",
+      school_not_found: "Établissement introuvable.",
+      teacher_not_found: "Aucun professeur ne correspond à ce numéro ou cet e-mail.",
+      teacher_role_required: "Ce compte n'a pas le rôle professeur.",
+      unsupported_media_type: "Requête refusée par le serveur.",
+      admin_unavailable: "Le serveur n'a pas pu traiter la demande.",
+    };
+    return libelles[code] || "Erreur : " + code;
+  }
+
+  function afficherMessage(id, texte, type) {
+    const zone = $(id);
+    zone.textContent = texte;
+    zone.className = "message " + type;
+  }
+
+  function masquerMessage(id) {
+    const zone = $(id);
+    zone.textContent = "";
+    zone.className = "message";
+  }
+
+  function formaterDate(valeur) {
+    if (!valeur) { return "—"; }
+    const date = new Date(valeur);
+    if (Number.isNaN(date.getTime())) { return "—"; }
+    return date.toLocaleString("fr-FR", {
+      day: "2-digit", month: "2-digit", year: "numeric",
+      hour: "2-digit", minute: "2-digit",
+    });
+  }
+
+  function afficherCode(prefixe, donnees) {
+    $("code-" + prefixe).textContent = donnees.code;
+    const details = ["Valable jusqu'au " + formaterDate(donnees.expires_at)];
+    if (donnees.school) { details.push("Établissement : " + donnees.school.name); }
+    if (donnees.teacher) {
+      details.push("Professeur : " + donnees.teacher.first_name + " " + donnees.teacher.last_name);
+    }
+    $("meta-" + prefixe).textContent = details.join(" • ");
+    $("resultat-" + prefixe).classList.add("visible");
+  }
+
+  document.addEventListener("click", async (evenement) => {
+    const bouton = evenement.target.closest("button[data-copie]");
+    if (!bouton) { return; }
+    const texte = $(bouton.dataset.copie).textContent.trim();
+    if (!texte || texte === "—") { return; }
+    try {
+      await navigator.clipboard.writeText(texte);
+      const initial = bouton.textContent;
+      bouton.textContent = "Copié";
+      setTimeout(() => { bouton.textContent = initial; }, 1400);
+    } catch (_) {
+      window.prompt("Copiez le code :", texte);
+    }
+  });
+
+  $("form-inscription").addEventListener("submit", async (evenement) => {
+    evenement.preventDefault();
+    masquerMessage("message-inscription");
+    const schoolID = $("school").value;
+    if (!schoolID) {
+      afficherMessage("message-inscription", "Choisissez un établissement.", "erreur");
+      return;
+    }
+    const bouton = $("btn-inscription");
+    bouton.disabled = true;
+    try {
+      const donnees = await appelApi("/api/v1/admin/teacher-codes", {
+        method: "POST",
+        body: JSON.stringify({
+          school_id: schoolID,
+          valid_for_days: Number($("days-inscription").value),
+        }),
+      });
+      afficherCode("inscription", donnees);
+    } catch (erreur) {
+      afficherMessage("message-inscription", erreur.message, "erreur");
+    } finally {
+      bouton.disabled = false;
+    }
+  });
+
+  $("form-reconnexion").addEventListener("submit", async (evenement) => {
+    evenement.preventDefault();
+    masquerMessage("message-reconnexion");
+    const contact = $("contact").value.trim();
+    if (!contact) {
+      afficherMessage("message-reconnexion", "Saisissez un téléphone ou un e-mail.", "erreur");
+      return;
+    }
+    const bouton = $("btn-reconnexion");
+    bouton.disabled = true;
+    try {
+      const donnees = await appelApi("/api/v1/admin/teacher-login-codes", {
+        method: "POST",
+        body: JSON.stringify({
+          contact: contact,
+          valid_for_days: Number($("days-reconnexion").value),
+        }),
+      });
+      afficherCode("reconnexion", donnees);
+    } catch (erreur) {
+      afficherMessage("message-reconnexion", erreur.message, "erreur");
+    } finally {
+      bouton.disabled = false;
+    }
+  });
+
+  async function chargerEtablissements() {
+    const selecteur = $("school");
+    try {
+      const donnees = await appelApi("/api/v1/admin/schools");
+      selecteur.innerHTML = "";
+      if (!donnees.schools.length) {
+        selecteur.innerHTML = '<option value="">Aucun établissement</option>';
+        return;
+      }
+      for (const ecole of donnees.schools) {
+        const option = document.createElement("option");
+        option.value = ecole.id;
+        option.textContent = ecole.name;
+        selecteur.appendChild(option);
+      }
+    } catch (erreur) {
+      selecteur.innerHTML = '<option value="">Indisponible</option>';
+      afficherMessage("message-inscription", erreur.message, "erreur");
+    }
+  }
+
+  async function chargerProfesseurs() {
+    const corps = $("corps-professeurs");
+    const datalist = $("liste-contacts");
+    try {
+      const donnees = await appelApi("/api/v1/admin/teachers");
+      corps.innerHTML = "";
+      datalist.innerHTML = "";
+      if (!donnees.teachers.length) {
+        corps.innerHTML = '<tr><td colspan="4" class="vide">Aucun professeur inscrit.</td></tr>';
+        return;
+      }
+      for (const professeur of donnees.teachers) {
+        const ligne = document.createElement("tr");
+        const cellules = [
+          professeur.first_name + " " + professeur.last_name,
+          professeur.phone || "—",
+          professeur.email || "—",
+          formaterDate(professeur.created_at),
+        ];
+        for (const valeur of cellules) {
+          const cellule = document.createElement("td");
+          cellule.textContent = valeur;
+          ligne.appendChild(cellule);
+        }
+        ligne.addEventListener("click", () => {
+          $("contact").value = professeur.phone || professeur.email || "";
+          $("contact").focus();
+          masquerMessage("message-reconnexion");
+        });
+        corps.appendChild(ligne);
+
+        const contact = professeur.phone || professeur.email;
+        if (contact) {
+          const option = document.createElement("option");
+          option.value = contact;
+          option.label = professeur.first_name + " " + professeur.last_name;
+          datalist.appendChild(option);
+        }
+      }
+    } catch (erreur) {
+      corps.innerHTML = '<tr><td colspan="4" class="vide">Liste indisponible.</td></tr>';
+      afficherMessage("message-professeurs", erreur.message, "erreur");
+    }
+  }
+
+  chargerEtablissements();
+  chargerProfesseurs();
+})();
+</script>
+</body>
+</html>

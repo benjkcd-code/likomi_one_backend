@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: likomi_one
+      POSTGRES_USER: likomi
+      POSTGRES_PASSWORD: likomi
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U likomi -d likomi_one"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploiement/Dockerfile.api
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgres://likomi:likomi@postgres:5432/likomi_one?sslmode=disable
+      HTTP_HOST: 0.0.0.0
+      HTTP_PORT: 8080
+      TRUST_PROXY_HEADERS: "true"
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET:-sac}
+      SUPABASE_CLASS_FILES_BUCKET: ${SUPABASE_CLASS_FILES_BUCKET:-emplois_du_temps}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      MISTRAL_OCR_MODEL: ${MISTRAL_OCR_MODEL:-mistral-ocr-latest}
+      MISTRAL_OCR_BASE_URL: ${MISTRAL_OCR_BASE_URL:-https://api.mistral.ai}
+      MISTRAL_OCR_TIMEOUT: ${MISTRAL_OCR_TIMEOUT:-45s}
+      MISTRAL_OCR_MAX_PDF_BYTES: ${MISTRAL_OCR_MAX_PDF_BYTES:-20971520}
+      MISTRAL_OCR_MAX_IMAGE_BYTES: ${MISTRAL_OCR_MAX_IMAGE_BYTES:-10485760}
+      MISTRAL_OCR_INCLUDE_IMAGES: ${MISTRAL_OCR_INCLUDE_IMAGES:-true}
+    expose:
+      - "8080"
+    depends_on:
+      - postgres
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - api
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploiement/Dockerfile.worker
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgres://likomi:likomi@postgres:5432/likomi_one?sslmode=disable
+    depends_on:
+      - postgres
+
+volumes:
+  postgres_data:

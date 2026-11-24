@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+!.env.supabase.example
+coverage.out
+coverage.html
+bin/
+tmp/
+*.test

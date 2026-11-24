@@ -1,0 +1,12 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    schema: "bd/database/schema.sql"
+    queries: "bd/requetes/identite"
+    gen:
+      go:
+        package: "genere"
+        out: "internal/plateforme/base_de_donnees/genere"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_empty_slices: true

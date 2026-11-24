@@ -1,0 +1,122 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	domaine "github.com/amarie/likomi-one-backend/internal/modules/identite/domain"
+)
+
+const (
+	StudentNotebookAccessFull            = "full"
+	StudentNotebookAccessAwaitingTeacher = "awaiting_teacher"
+)
+
+type StudentNotebookSubject struct {
+	ID        string
+	ClassID   string
+	ClassName string
+	Name      string
+	Teacher   string
+	Chapters  []StudentNotebookChapter
+}
+
+type StudentNotebookClass struct {
+	ID         string
+	Name       string
+	Level      string
+	SchoolName string
+	Access     string
+}
+
+type StudentNotebookChapter struct {
+	Title                string
+	Weekday              *int16
+	ScheduledOn          *time.Time
+	Subchapters          []string
+	CompletedSubchapters []string
+	Courses              []StudentNotebookCourse
+}
+
+type StudentNotebookCourse struct {
+	ID      string
+	Title   string
+	Content string
+	Summary string
+}
+
+type StudentNotebookProfile struct {
+	FirstName string
+	LastName  string
+	Phone     string
+	Email     string
+	BirthDate string
+}
+
+type StudentNotebook struct {
+	Profile    StudentNotebookProfile
+	ClassName  string
+	ClassLevel string
+	SchoolName string
+	Access     string
+	Classes    []StudentNotebookClass
+	Subjects   []StudentNotebookSubject
+}
+
+type StudentNotebookReader interface {
+	ReadStudentNotebook(context.Context, domaine.UserID) (StudentNotebook, error)
+}
+
+type ReadStudentNotebook struct {
+	reader StudentNotebookReader
+}
+
+func NewReadStudentNotebook(reader StudentNotebookReader) (*ReadStudentNotebook, error) {
+	if reader == nil {
+		return nil, errors.New("le lecteur du cahier élève est requis")
+	}
+	return &ReadStudentNotebook{reader: reader}, nil
+}
+
+func (uc *ReadStudentNotebook) Execute(
+	ctx context.Context,
+	principal Principal,
+) (StudentNotebook, error) {
+	if !principal.IsAuthenticated() {
+		return StudentNotebook{}, ErrUnauthenticated
+	}
+	if !principal.HasRole(domaine.RoleStudent) {
+		return StudentNotebook{}, ErrStudentRoleRequired
+	}
+	notebook, err := uc.reader.ReadStudentNotebook(ctx, principal.UserID())
+	if err != nil {
+		return StudentNotebook{}, err
+	}
+	if notebook.Access == "" {
+		notebook.Access = StudentNotebookAccessFull
+	}
+	if notebook.Subjects == nil {
+		notebook.Subjects = []StudentNotebookSubject{}
+	}
+	if notebook.Classes == nil {
+		notebook.Classes = []StudentNotebookClass{}
+	}
+	for subjectIndex := range notebook.Subjects {
+		if notebook.Subjects[subjectIndex].Chapters == nil {
+			notebook.Subjects[subjectIndex].Chapters = []StudentNotebookChapter{}
+		}
+		for chapterIndex := range notebook.Subjects[subjectIndex].Chapters {
+			if notebook.Subjects[subjectIndex].Chapters[chapterIndex].Subchapters == nil {
+				notebook.Subjects[subjectIndex].Chapters[chapterIndex].Subchapters = []string{}
+			}
+			if notebook.Subjects[subjectIndex].Chapters[chapterIndex].CompletedSubchapters == nil {
+				notebook.Subjects[subjectIndex].Chapters[chapterIndex].CompletedSubchapters = []string{}
+			}
+			if notebook.Subjects[subjectIndex].Chapters[chapterIndex].Courses == nil {
+				notebook.Subjects[subjectIndex].Chapters[chapterIndex].Courses = []StudentNotebookCourse{}
+			}
+		}
+	}
+	return notebook, nil
+}

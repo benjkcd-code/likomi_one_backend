@@ -1,0 +1,4728 @@
+openapi: 3.1.0
+info:
+  title: Likomi One API
+  version: 0.1.0
+  description: API versionnée de Likomi One, incluant la connexion OTP téléphone.
+servers:
+  - url: /api/v1
+paths:
+  /health/live:
+    get:
+      summary: Vérifie que le processus API fonctionne
+      operationId: healthLive
+      responses:
+        "200":
+          description: Le processus répond.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtatSante"
+  /health/ready:
+    get:
+      summary: Vérifie que les dépendances indispensables sont disponibles
+      operationId: healthReady
+      responses:
+        "200":
+          description: L'API est prête.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtatSante"
+        "503":
+          description: Une dépendance indispensable n'est pas disponible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtatSante"
+  /sms/health:
+    get:
+      summary: Vérifie la configuration locale du fournisseur SMS
+      description: Ne teste ni la connectivité distante ni la livraison d'un message.
+      operationId: smsHealth
+      responses:
+        "200":
+          description: Le fournisseur est configuré.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SanteSMS"
+        "503":
+          description: Aucun fournisseur SMS n'est configuré.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SanteSMS"
+  /auth/otp/send:
+    post:
+      summary: Demande l'envoi d'un code de connexion
+      description: >
+        Le code n'est jamais renvoyé par l'API. `delivery_status: not_confirmed`
+        indique que la livraison réseau n'est pas vérifiée. La réponse ne révèle
+        pas si le compte existe.
+      operationId: sendLoginOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemandeOTP"
+      responses:
+        "202":
+          description: Demande acceptée (sans garantie de livraison).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OTPEnvoye"
+        "400":
+          description: Numéro invalide ou corps mal formé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "429":
+          description: Trop de demandes depuis cette adresse ou pour ce numéro.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: La livraison SMS n'est pas configurée ou disponible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: Une erreur interne a empêché la demande OTP.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /auth/otp/verify:
+    post:
+      summary: Vérifie un code et crée une session existante
+      operationId: verifyLoginOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerificationOTP"
+      responses:
+        "201":
+          description: Le code est valide et une session Bearer a été créée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionOuverte"
+        "400":
+          description: Numéro ou corps invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Code incorrect, déjà utilisé ou inconnu.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "410":
+          description: Le code a expiré.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "429":
+          description: Le nombre d'essais est dépassé ou la limite par adresse atteinte.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: La vérification OTP n'est pas configurée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: Une erreur interne a empêché la vérification.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /accounts:
+    post:
+      summary: Crée un compte élève
+      description: >
+        Crée un compte et lui attribue le rôle student côté serveur.
+        Une session élève de sept jours est ouverte dès la création, mais la
+        coordonnée fournie n'est pas vérifiée : cette session ne prouve pas la
+        propriété du téléphone ou de l'e-mail. Un jeton de rattachement
+        facultatif permet de rejoindre immédiatement une classe.
+      operationId: createStudentAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [first_name, last_name, birth_date, terms_accepted]
+              properties:
+                first_name:
+                  type: string
+                  minLength: 2
+                  maxLength: 30
+                last_name:
+                  type: string
+                  minLength: 2
+                  maxLength: 40
+                phone:
+                  type: string
+                  pattern: "^\\+242[0-9]{9}$"
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                gender:
+                  type: string
+                  enum: [male, female]
+                  description: Champ facultatif du profil élève.
+                birth_date:
+                  type: string
+                  format: date
+                terms_accepted:
+                  type: boolean
+                  const: true
+              oneOf:
+                - required: [phone]
+                  not:
+                    required: [email]
+                - required: [email]
+                  not:
+                    required: [phone]
+      responses:
+        "201":
+          description: Le compte et sa session élève ont été créés.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompteCree"
+        "400":
+          description: Les champs d'inscription sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "409":
+          description: La coordonnée ne peut pas être utilisée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La création du compte a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /accounts/teachers:
+    post:
+      summary: Crée un compte professeur avec un code d'établissement à usage unique
+      description: >
+        Le compte, le rôle teacher, le rattachement à l'établissement et la consommation
+        du code sont enregistrés atomiquement. Le code est individuel et à usage unique.
+        Une session Bearer de 7 jours est créée et renvoyée avec le compte.
+      operationId: createTeacherAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [first_name, last_name, birth_date, terms_accepted, teacher_code]
+              properties:
+                first_name:
+                  type: string
+                  minLength: 2
+                  maxLength: 30
+                last_name:
+                  type: string
+                  minLength: 2
+                  maxLength: 40
+                phone:
+                  type: string
+                  pattern: "^\\+242[0-9]{9}$"
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                birth_date:
+                  type: string
+                  format: date
+                terms_accepted:
+                  type: boolean
+                  const: true
+                teacher_code:
+                  type: string
+                  description: Code de 8 caractères fourni par l'établissement, avec ou sans tiret.
+                  minLength: 8
+                  maxLength: 9
+              oneOf:
+                - required: [phone]
+                  not:
+                    required: [email]
+                - required: [email]
+                  not:
+                    required: [phone]
+      responses:
+        "201":
+          description: Le compte professeur est créé, rattaché à l'établissement et une session Bearer de 7 jours est ouverte.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompteProfesseurCree"
+        "400":
+          description: Les champs d'inscription sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "409":
+          description: La coordonnée ne peut pas être utilisée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "422":
+          description: Le code est inconnu, expiré ou déjà utilisé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "429":
+          description: Trop de tentatives d'inscription professeur depuis cette adresse.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Nombre de secondes à attendre avant une nouvelle tentative.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La création du compte a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /classes/join:
+    post:
+      summary: Rattache l'élève à une classe avec son code
+      description: >
+        Accepte soit une session Bearer élève existante, soit le jeton de
+        rattachement facultatif remis à la création du compte (`join_token`),
+        valable 15 minutes et à usage unique. Une session existante doit avoir
+        le rôle student et est conservée. Le jeton de rattachement ne permet
+        que cette route; son utilisation ouvre une session élève. Le
+        rattachement est accepté d'office et l'élève entre immédiatement dans
+        la classe. Le jeton de rattachement n'est consommé qu'en cas de succès.
+      operationId: joinClassWithToken
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  description: Code à 8 caractères, avec ou sans tiret.
+      responses:
+        "201":
+          description: L'élève est rattaché à la classe.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, class]
+                properties:
+                  status:
+                    type: string
+                    const: active
+                  class:
+                    type: object
+                    required: [id, name, level, school_name]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+                      level:
+                        type: string
+                      school_name:
+                        type: string
+                  access_token:
+                    type: string
+                    description: Jeton Bearer de session élève à garder secret.
+                  token_type:
+                    type: string
+                    const: Bearer
+                  expires_at:
+                    type: string
+                    format: date-time
+                    nullable: true
+        "401":
+          description: Session ou jeton de rattachement absent, invalide, expiré ou déjà consommé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: La session authentifiée n'appartient pas à un élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "409":
+          description: La classe est fermée ou complète.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "410":
+          description: Le code de classe a expiré.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "422":
+          description: Le code est mal formé ou ne correspond à aucune classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}:
+    get:
+      summary: Renvoie le détail complet d'une classe du professeur
+      description: >
+        Les champs `room`, `schedule`, `chapter` et `next_lesson` sont dérivés de
+        la prochaine séance réellement planifiée. Ils valent `null` tant qu'aucune
+        séance à venir n'existe : aucune valeur n'est inventée. `join_code` vaut
+        toujours `null` aujourd'hui, car seule l'empreinte SHA-256 du code est
+        stockée ; le code clair n'est affiché qu'à la création de la classe.
+        Une classe appartenant à un autre professeur renvoie `404`, comme une
+        classe inexistante.
+      operationId: getTeacherClassDetail
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Le détail de la classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetailClasse"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La classe est introuvable ou n'appartient pas au professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/hours:
+    put:
+      summary: Enregistre le volume horaire annuel d'une classe
+      description: Le professeur doit gérer la classe. Le nombre d'heures doit être compris entre 1 et 2 000.
+      operationId: setTeacherClassAnnualHours
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [annual_hours]
+              properties:
+                annual_hours:
+                  type: integer
+                  minimum: 1
+                  maximum: 2000
+      responses:
+        "204":
+          description: Le volume horaire annuel est enregistré.
+        "400":
+          description: Le corps ou le nombre d'heures est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La classe est introuvable ou n'appartient pas au professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/subjects/{subjectId}/hours:
+    put:
+      summary: Enregistre le volume horaire annuel d'une matière
+      description: Le professeur doit gérer la classe. Le nombre d'heures doit être compris entre 1 et 2 000.
+      operationId: setTeacherClassSubjectAnnualHours
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subjectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [annual_hours]
+              properties:
+                annual_hours:
+                  type: integer
+                  minimum: 1
+                  maximum: 2000
+      responses:
+        "204":
+          description: Le volume horaire annuel de la matière est enregistré.
+        "400":
+          description: Le corps ou le nombre d'heures est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La matière est introuvable ou n'appartient pas à la classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/subjects:
+    post:
+      summary: Ajoute une matière à une classe du professeur
+      description: >
+        La classe garde son code : l'élève n'a rien à ressaisir et voit une
+        matière de plus. Le professeur doit être titulaire de la classe ou y
+        enseigner déjà une matière. `409` si la matière existe déjà ; la
+        comparaison porte sur le libellé exact, donc « Maths » et
+        « Mathématiques » restent deux matières distinctes.
+      operationId: addTeacherClassSubject
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [subject]
+              properties:
+                subject:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+      responses:
+        "201":
+          description: La matière est ajoutée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatiereAjoutee"
+        "400":
+          description: Nom de matière invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Compte non professeur, ou classe hors de son périmètre.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La classe est introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "409":
+          description: La matière est déjà dans la classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/subjects/{subjectId}/syllabus:
+    put:
+      summary: Enregistre le syllabus et l'emploi du temps hebdomadaire d'une matière
+      description: >
+        Remplace de manière atomique les créneaux récurrents du lundi au dimanche
+        et les chapitres du syllabus. Les créneaux sont définis par jour, libellé
+        horaire et salle facultative. Le professeur doit gérer la classe ou
+        enseigner cette matière.
+      operationId: saveTeacherClassSubjectSyllabus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subjectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [slots, chapters]
+              properties:
+                slots:
+                  type: array
+                  maxItems: 7
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [day, time, room]
+                    properties:
+                      day:
+                        type: string
+                        enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+                      time:
+                        type: string
+                        maxLength: 80
+                        description: Plage horaire valide, par exemple « 8h – 10h ».
+                      room:
+                        type: string
+                        maxLength: 100
+                chapters:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [title, page, note, document_ids]
+                    properties:
+                      title:
+                        type: string
+                        minLength: 2
+                        maxLength: 80
+                      page:
+                        type: string
+                        maxLength: 40
+                        description: Page ou plage de pages, par exemple « p. 108 – 130 ».
+                      note:
+                        type: string
+                        maxLength: 2000
+                      document_ids:
+                        type: array
+                        maxItems: 100
+                        uniqueItems: true
+                        items:
+                          type: string
+                          format: uuid
+      responses:
+        "204":
+          description: Le syllabus et l'emploi du temps sont enregistrés.
+        "400":
+          description: Jour, plage horaire ou chapitre invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La matière n'existe pas dans cette classe ou n'est pas gérée par le professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le corps doit être en JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/subjects/{subjectId}/homework:
+    post:
+      summary: Crée un devoir pour une matière
+      operationId: createTeacherHomework
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subjectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreationDevoirProfesseur"
+      responses:
+        "201":
+          description: Le devoir est créé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentifiantAgenda"
+        "400":
+          description: Les informations du devoir sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La matière n'existe pas dans cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/subjects/{subjectId}/assessments:
+    post:
+      summary: Crée et annonce un contrôle
+      operationId: createTeacherAssessment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subjectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreationControleProfesseur"
+      responses:
+        "201":
+          description: Le contrôle est créé et annoncé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentifiantAgenda"
+        "400":
+          description: Les informations du contrôle sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La matière n'existe pas dans cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/announcements:
+    post:
+      summary: Publie une annonce dans une classe
+      operationId: createTeacherAnnouncement
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreationAnnonceProfesseur"
+      responses:
+        "201":
+          description: L'annonce est créée pour la classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentifiantAgenda"
+        "400":
+          description: Les informations de l'annonce sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté ne gère pas cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/documents:
+    get:
+      summary: Liste les documents du sac associés à une classe par le professeur connecté
+      operationId: listTeacherClassDocuments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Identifiants des documents associés, dans leur ordre d'affichage.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [document_ids]
+                properties:
+                  document_ids:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le professeur ne gère pas cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    put:
+      summary: Remplace les documents associés à une classe par le professeur connecté
+      description: >
+        Les documents doivent appartenir au sac du professeur. Cette association
+        sert à l'organisation du professeur et ne publie pas les documents aux élèves.
+      operationId: replaceTeacherClassDocuments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [document_ids]
+              properties:
+                document_ids:
+                  type: array
+                  maxItems: 200
+                  uniqueItems: true
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "204":
+          description: Les documents associés ont été remplacés atomiquement.
+        "400":
+          description: La liste contient un identifiant invalide ou dupliqué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le professeur ne gère pas cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Un document n'appartient pas au sac du professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/documents/sharing-settings:
+    get:
+      summary: Lit les préférences de partage des documents pour une classe
+      description: >
+        Renvoie les préférences privées du professeur connecté. Elles sont
+        enregistrées sans exposer les documents aux élèves ou à leurs parents.
+        Sans préférences enregistrées, les valeurs par défaut sont sujet null,
+        message vide, élèves activés, parents désactivés et durée de 24 heures.
+      operationId: getTeacherClassDocumentSharingSettings
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Préférences de partage privées du professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherClassDocumentSharingSettings"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le professeur ne gère pas cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    put:
+      summary: Enregistre les préférences de partage des documents pour une classe
+      description: >
+        Stocke uniquement les préférences du professeur. Cet enregistrement
+        n'expose ni ne publie de document aux élèves ou à leurs parents.
+        Une matière facultative doit appartenir à la classe; au moins un public
+        doit être activé et la durée doit être 24, 48, 168 ou 336 heures. Le
+        message est facultatif pour assurer la compatibilité des anciens clients.
+      operationId: setTeacherClassDocumentSharingSettings
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeacherClassDocumentSharingSettings"
+      responses:
+        "204":
+          description: Les préférences ont été enregistrées.
+        "400":
+          description: Les préférences sont invalides ou la matière n'appartient pas à la classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le professeur ne gère pas cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/subjects/{subjectId}/documents:
+    put:
+      summary: Remplace les fichiers associés à une matière
+      description: >
+        Les documents doivent appartenir au sac du professeur et être déjà liés
+        à cette classe ou avoir été créés pour celle-ci. Les documents absents
+        de la liste restent associés à la classe sans matière.
+        Ils restent privés et ne sont pas publiés aux élèves.
+      operationId: replaceTeacherClassSubjectDocuments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subjectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [document_ids]
+              properties:
+                document_ids:
+                  type: array
+                  maxItems: 200
+                  uniqueItems: true
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "204":
+          description: Les fichiers associés à la matière ont été remplacés atomiquement.
+        "400":
+          description: La liste contient un identifiant invalide ou dupliqué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le professeur ne gère pas cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Un document n'appartient pas au sac ou à cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/documents/files:
+    post:
+      summary: Ajoute un fichier au sac d'une classe pendant sa création
+      description: >
+        Le fichier est conservé dans le bucket privé configuré par
+        `SUPABASE_CLASS_FILES_BUCKET` (par défaut `emplois_du_temps`), puis le
+        document est associé à la classe du professeur. Les documents ordinaires
+        du Sac restent dans le bucket `sac`.
+      operationId: createTeacherClassSetupDocument
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, kind, file]
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                kind:
+                  type: string
+                  enum: [cours, exercice]
+                file_name:
+                  type: string
+                file_mime_type:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Le document a été créé et stocké dans le bucket dédié.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentSac"
+        "400":
+          description: Les métadonnées ou le fichier sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le professeur ne gère pas cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: Le stockage Supabase n'est pas configuré sur le serveur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/join:
+    post:
+      summary: Rattache le professeur à une classe existante via son code
+      description: >
+        Deuxième professeur d'une même classe : il saisit le code et sa matière.
+        La classe garde son code et son nom, une matière de plus lui est
+        attachée. Si la classe a été créée avant le stockage du code en clair,
+        un nouveau code est généré et renvoyé : sans cela le professeur n'aurait
+        aucun code à partager.
+      operationId: joinTeacherClassByCode
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, subject]
+              properties:
+                code:
+                  type: string
+                  description: Code à 8 caractères, avec ou sans tiret.
+                subject:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+      responses:
+        "201":
+          description: Le professeur enseigne désormais cette matière dans la classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatiereAjoutee"
+        "400":
+          description: Code ou nom de matière invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: La classe n'est pas dans l'établissement du professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Le code est inconnu, expiré ou la classe est fermée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "409":
+          description: Le professeur enseigne déjà cette matière dans cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/students:
+    get:
+      summary: Liste les élèves rattachés à une classe
+      description: >
+        Seuls les élèves rattachés (`status = active`) sont renvoyés, triés par nom. `gender` vaut « male », « female » ou une chaîne
+        vide ; `birth_date` vaut `null` lorsque la date n'est pas renseignée.
+        Une classe d'un autre professeur renvoie `404 class_not_found`.
+      operationId: listTeacherClassStudents
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Les élèves de la classe.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [students]
+                properties:
+                  students:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, first_name, last_name, gender, birth_date, joined_at]
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        first_name:
+                          type: string
+                        last_name:
+                          type: string
+                        gender:
+                          type: string
+                          enum: ["", male, female]
+                        birth_date:
+                          type: string
+                          format: date
+                          nullable: true
+                        joined_at:
+                          type: string
+                          format: date-time
+                          description: Date d'acceptation, ou de demande à défaut.
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La classe est introuvable ou n'appartient pas au professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/join-code:
+    post:
+      summary: Régénère le code de rattachement d'une classe
+      description: >
+        L'ancien code cesse immédiatement de fonctionner. Le nouveau code est
+        renvoyé en clair pour être partagé aux élèves.
+      operationId: regenerateTeacherClassJoinCode
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Le nouveau code de rattachement.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [join_code, expires_at]
+                properties:
+                  join_code:
+                    type: string
+                    pattern: "^[A-Z0-9]{4}-[A-Z0-9]{4}$"
+                  expires_at:
+                    type: string
+                    format: date-time
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La classe est introuvable ou n'appartient pas au professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/dashboard:
+    get:
+      summary: Récupère les classes, cours et chapitres à traiter du professeur
+      description: >
+        Retourne uniquement les classes rattachées au compte authentifié
+        et les cours prévus à la date locale d'Afrique/Brazzaville, ainsi que
+        les chapitres prévus ce jour-là et ceux en retard avec des sous-titres
+        non terminés.
+      operationId: getTeacherDashboard
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Données réelles du tableau de bord.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TableauDeBordProfesseur"
+        "400":
+          description: La date est absente ou invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: Les données du tableau de bord sont indisponibles.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/schools:
+    get:
+      summary: Liste les établissements du professeur connecté
+      operationId: listTeacherSchools
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Établissements auxquels le professeur est rattaché.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schools]
+                properties:
+                  schools:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: Les établissements du professeur sont indisponibles.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    post:
+      summary: Rattache le professeur à un établissement avec un code
+      description: Le code est individuel et à usage unique; le rattachement est enregistré atomiquement.
+      operationId: addTeacherSchool
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [teacher_code]
+              properties:
+                teacher_code:
+                  type: string
+                  description: Code remis par le nouvel établissement.
+                  minLength: 8
+                  maxLength: 9
+      responses:
+        "201":
+          description: Établissement ajouté au profil du professeur.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  name:
+                    type: string
+        "400":
+          description: La requête est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "409":
+          description: Le professeur est déjà rattaché à cet établissement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "422":
+          description: Le code est inconnu, expiré ou déjà utilisé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "429":
+          description: Trop de tentatives de vérification de code.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Nombre de secondes à attendre avant une nouvelle tentative.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: Le rattachement a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes:
+    post:
+      summary: Crée une classe rattachée à l'établissement du professeur connecté
+      description: >
+        Le professeur doit être authentifié et déjà rattaché à l'établissement choisi.
+        La classe, son rattachement au professeur et sa matière principale sont créés
+        atomiquement. Le code de classe est renvoyé une seule fois.
+      operationId: createTeacherClass
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [school_id, name, level, subject]
+              properties:
+                school_id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                  minLength: 2
+                  maxLength: 80
+                level:
+                  type: string
+                  minLength: 1
+                  maxLength: 40
+                subject:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+      responses:
+        "201":
+          description: La classe est enregistrée et son code de partage est renvoyé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClasseProfesseurCree"
+        "400":
+          description: Les informations de la classe sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le professeur n'est pas rattaché à l'établissement choisi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La création de la classe a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/courses:
+    get:
+      summary: Liste les cours préparés par le professeur connecté
+      description: >
+        Chaque cours est renvoyé avec ses sections et ses blocs, dans l'ordre
+        de préparation, pour permettre de rouvrir l'éditeur sans nouvelle requête.
+      operationId: listTeacherCourses
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Les cours du professeur, du plus récemment modifié au plus ancien.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListeCoursProfesseur"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La lecture des cours a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    post:
+      summary: Crée un cours rattaché à une des classes du professeur
+      description: >
+        Le professeur doit avoir la classe en charge (classe titulaire ou matière).
+        Le cours, ses sections et ses blocs sont enregistrés atomiquement.
+      operationId: createTeacherCourse
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [class_id, title, sections]
+              properties:
+                class_id:
+                  type: string
+                  format: uuid
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                validated:
+                  type: boolean
+                  default: false
+                source_ids:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: string
+                    format: uuid
+                  description: >
+                    Sources OCR validées à rattacher au cours. Le rattachement
+                    remplace la liste précédente ; une source non validée renvoie 400.
+                sections:
+                  type: array
+                  maxItems: 30
+                  items:
+                    $ref: "#/components/schemas/SectionCours"
+      responses:
+        "201":
+          description: Le cours est enregistré avec son identifiant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoursProfesseur"
+        "400":
+          description: Les informations du cours sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte n'est pas professeur, ou la classe ne lui est pas rattachée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: L'enregistrement du cours a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/notebook:
+    get:
+      summary: Charge le cahier de l'élève connecté
+      description: >
+        Renvoie le nom de la classe la plus récemment rejointe, ses matières,
+        les chapitres et sous-chapitres enregistrés par les professeurs. Pour
+        une adhésion active, les cours attachés aux chapitres sont également
+        renvoyés avec leur contenu et leur résumé. Une adhésion en attente est
+        signalée par access=awaiting_teacher et n'expose pas ces cours.
+      operationId: readStudentNotebook
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Le cahier de l'élève.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [today, class_name, classes, subjects, access]
+                properties:
+                  today:
+                    type: string
+                    description: Date locale de Brazzaville, format court français.
+                  class_name:
+                    type: string
+                    description: Nom de la classe la plus récemment rejointe, vide sans adhésion.
+                  classes:
+                    type: array
+                    description: Classes actives ou en attente rattachées à l'élève.
+                    items:
+                      type: object
+                      required: [id, name, level, school_name, access]
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                        level:
+                          type: string
+                        school_name:
+                          type: string
+                        access:
+                          type: string
+                          enum: [full, awaiting_teacher]
+                  access:
+                    type: string
+                    enum: [full, awaiting_teacher]
+                  subjects:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, class_id, class_name, subject, teacher, chapters]
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        class_id:
+                          type: string
+                          format: uuid
+                        class_name:
+                          type: string
+                        subject:
+                          type: string
+                        teacher:
+                          type: string
+                        chapters:
+                          type: array
+                          items:
+                            type: object
+                            required:
+                              - title
+                              - weekday
+                              - scheduled_on
+                              - subchapters
+                              - completed_subchapters
+                              - courses
+                            properties:
+                              title:
+                                type: string
+                              weekday:
+                                type: [integer, "null"]
+                                minimum: 1
+                                maximum: 7
+                                description: Jour ISO de la semaine (1 lundi, 7 dimanche).
+                              scheduled_on:
+                                type: [string, "null"]
+                                format: date
+                              subchapters:
+                                type: array
+                                items:
+                                  type: string
+                              completed_subchapters:
+                                type: array
+                                items:
+                                  type: string
+                              courses:
+                                type: array
+                                items:
+                                  type: object
+                                  required: [id, title, content, summary]
+                                  properties:
+                                    id:
+                                      type: string
+                                      format: uuid
+                                    title:
+                                      type: string
+                                    content:
+                                      type: string
+                                    summary:
+                                      type: string
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La lecture du cahier a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/courses:
+    get:
+      summary: Liste les cours publiés des classes de l'élève connecté
+      description: >
+        Renvoie uniquement les cours publiés des classes où l'adhésion de
+        l'élève est active. Les corrigés des exercices ne sont jamais exposés.
+      operationId: listStudentCourses
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Les cours publiés accessibles à l'élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListeCoursEleve"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La lecture des cours a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/schedule:
+    get:
+      summary: Liste l'emploi du temps hebdomadaire de l'élève connecté
+      description: >
+        Renvoie les créneaux récurrents des matières des classes où l'adhésion
+        de l'élève est active. Le client peut filtrer la journée courante.
+      operationId: listStudentSchedule
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Les créneaux accessibles à l'élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmploiDuTempsEleve"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La lecture de l'emploi du temps a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/today-lessons:
+    get:
+      summary: Liste les cours, chapitres et sous-titres prévus pour l'élève aujourd'hui
+      description: >
+        Renvoie les séances des classes actives et le contenu du syllabus des
+        classes actives ou en attente visibles dans le cahier de l'élève. Les
+        chapitres antérieurs avec au moins un sous-titre incomplet sont inclus
+        et marqués comme en retard. La date peut être fournie pour consulter
+        une autre journée.
+      operationId: listStudentTodayLessons
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: date
+          in: query
+          required: false
+          description: Date locale au format YYYY-MM-DD. Par défaut, aujourd'hui.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Les séances et éléments de syllabus de la journée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoursDuJourEleve"
+        "400":
+          description: La date fournie est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La lecture des cours du jour a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/agenda:
+    get:
+      summary: Liste l'agenda de l'élève pour une semaine ISO ou une période
+      description: >
+        Fournir week au format YYYY-Www pour recevoir le planning de six jours,
+        les devoirs et les contrôles de la semaine. Sinon, fournir from et to :
+        from est inclusif, to exclusif et la période ne peut pas dépasser
+        31 jours. Seules les classes actives de l'élève sont consultées.
+      operationId: listStudentAgenda
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: week
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^\\d{4}-W\\d{2}$"
+          description: Semaine ISO, alternative à from/to.
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Agenda hebdomadaire ou événements et devoirs de la période.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AgendaSemaineEleve"
+                  - $ref: "#/components/schemas/AgendaEleve"
+        "400":
+          description: Semaine ISO invalide, période manquante/invalide ou supérieure à 31 jours.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La lecture de l'agenda a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/homework/{homeworkId}:
+    patch:
+      summary: Met à jour l'état d'un devoir de l'élève connecté
+      operationId: updateStudentHomeworkStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: homeworkId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EtatDevoirEleve"
+      responses:
+        "204":
+          description: L'état du devoir est enregistré.
+        "400":
+          description: L'état envoyé est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Le devoir n'existe pas dans une classe active de l'élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/notes:
+    get:
+      summary: Liste les notes libres de l'élève connecté
+      operationId: listStudentFreeNotes
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Les notes de l'élève, de la plus récente à la plus ancienne.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListeNotesLibresEleve"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La lecture des notes a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    post:
+      summary: Enregistre une note libre pour l'élève connecté
+      description: >
+        Le cours, le chapitre et la leçon sont facultatifs. Lorsqu'ils sont
+        fournis, ils doivent appartenir à une classe active de l'élève.
+        Les plages en gras utilisent des indices UTF-16 comme Flutter.
+      operationId: createStudentFreeNote
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteLibreEleveInput"
+      responses:
+        "201":
+          description: La note est enregistrée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteLibreEleve"
+        "400":
+          description: Le contenu ou l'association envoyée est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Le cours, le chapitre ou la leçon n'est pas accessible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le corps doit être envoyé en JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: L'enregistrement de la note a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/notes/{noteId}:
+    put:
+      summary: Remplace une note libre de l'élève connecté
+      operationId: updateStudentFreeNote
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteLibreEleveInput"
+      responses:
+        "200":
+          description: La note mise à jour.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteLibreEleve"
+        "400":
+          description: Le contenu ou l'association envoyée est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La note ou son association est introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le corps doit être envoyé en JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La mise à jour de la note a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    delete:
+      summary: Supprime une note libre de l'élève connecté
+      operationId: deleteStudentFreeNote
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: La note est supprimée.
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La note n'appartient pas à l'élève connecté ou n'existe pas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/courses/{courseId}:
+    put:
+      summary: Remplace le contenu d'un cours du professeur
+      description: >
+        Les sections et les blocs existants sont remplacés par ceux de la requête.
+        Un cours validé reste validé : la date de première validation est conservée.
+      operationId: updateTeacherCourse
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: courseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, sections]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                validated:
+                  type: boolean
+                  default: false
+                source_ids:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: string
+                    format: uuid
+                  description: >
+                    Sources OCR validées à rattacher au cours. Le rattachement
+                    remplace la liste précédente ; une source non validée renvoie 400.
+                sections:
+                  type: array
+                  maxItems: 30
+                  items:
+                    $ref: "#/components/schemas/SectionCours"
+      responses:
+        "200":
+          description: Le cours est remplacé et renvoyé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoursProfesseur"
+        "400":
+          description: Les informations du cours sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Le cours n'existe pas ou n'appartient pas au professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: L'enregistrement du cours a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/sac:
+    get:
+      summary: Liste les documents et les playlists du sac du professeur
+      description: >
+        Les documents sont triés du plus récent au plus ancien. Les fichiers
+        restent dans un bucket privé : leur contenu n'est accessible qu'avec
+        `GET /teachers/sac/documents/{documentId}/link`.
+      operationId: listTeacherSac
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Le sac du professeur connecté.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SacProfesseur"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La lecture du sac a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/sac/documents:
+    post:
+      summary: Ajoute un document au sac
+      description: >
+        Le fichier est facultatif : une note peut ne contenir que du texte.
+        Le fichier est envoyé dans un bucket privé et n'est jamais rendu public.
+      operationId: createTeacherSacDocument
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, kind]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                kind:
+                  type: string
+                  enum: [cours, exercice]
+                class_id:
+                  type: string
+                  format: uuid
+                content:
+                  type: string
+                  maxLength: 20000
+                summary:
+                  type: string
+                  maxLength: 4000
+                file:
+                  type: string
+                  format: binary
+            encoding:
+              file:
+                contentType: application/pdf, image/jpeg, image/png, image/webp, application/msword, text/plain
+      responses:
+        "201":
+          description: Le document est enregistré.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentSac"
+        "400":
+          description: Les informations du document sont invalides, ou le fichier est refusé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas multipart/form-data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: Le stockage Supabase n'est pas configuré sur le serveur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/sac/documents/{documentId}:
+    patch:
+      summary: Met à jour le texte et le résumé d'un document
+      operationId: updateTeacherSacDocumentText
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                content:
+                  type: string
+                  maxLength: 20000
+                summary:
+                  type: string
+                  maxLength: 4000
+      responses:
+        "204":
+          description: Le document est mis à jour.
+        "400":
+          description: Les informations sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Le document n'existe pas ou n'appartient pas au professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    delete:
+      summary: Retire un document du sac
+      description: Le fichier associé est supprimé du bucket privé.
+      operationId: deleteTeacherSacDocument
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Le document est supprimé.
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Le document n'existe pas ou n'appartient pas au professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/sac/documents/{documentId}/link:
+    get:
+      summary: Renvoie un lien temporaire vers le fichier d'un document
+      description: >
+        Le bucket est privé. Le lien expire après `SUPABASE_SIGNED_URL_TTL`
+        (une heure par défaut) et ne doit pas être partagé.
+      operationId: getTeacherSacDocumentLink
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Le lien temporaire du fichier.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LienDocumentSac"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Le document n'existe pas, ou il n'a pas de fichier.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: Le stockage Supabase n'est pas configuré sur le serveur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/sac/sync:
+    post:
+      summary: Marque tous les documents du sac comme en ligne
+      description: >
+        Les fichiers sont déjà envoyés à la création. Cette route horodate les
+        documents qui n'ont jamais été synchronisés (notes texte, imports
+        antérieurs).
+      operationId: syncTeacherSac
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Le nombre de documents marqués en ligne.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [synced]
+                properties:
+                  synced:
+                    type: integer
+                    minimum: 0
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/sac/playlists:
+    post:
+      summary: Crée une playlist du sac
+      operationId: createTeacherSacPlaylist
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 80
+      responses:
+        "201":
+          description: La playlist est créée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaylistSac"
+        "400":
+          description: Le nom est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "409":
+          description: Une playlist du même nom existe déjà.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/sac/playlists/{playlistId}:
+    put:
+      summary: Renomme une playlist et remplace ses documents
+      operationId: updateTeacherSacPlaylist
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playlistId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 80
+                document_ids:
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "204":
+          description: La playlist est mise à jour.
+        "400":
+          description: Les informations sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La playlist est introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "409":
+          description: Une playlist du même nom existe déjà.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    delete:
+      summary: Supprime une playlist
+      operationId: deleteTeacherSacPlaylist
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playlistId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: La playlist est supprimée.
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La playlist est introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /sessions/code:
+    post:
+      summary: Envoie un code de connexion au numéro ou au mail du compte
+      description: >
+        La réponse est la même pour un contact inconnu : elle ne révèle pas
+        l'existence du compte. Le code vaut 10 minutes.
+      operationId: requestLoginCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [contact]
+              properties:
+                contact:
+                  type: string
+                  description: Numéro (+242XXXXXXXXX ou 9 chiffres) ou adresse mail.
+      responses:
+        "202":
+          description: Un code a été généré et envoyé.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sent, expires_in]
+                properties:
+                  sent:
+                    type: boolean
+                  expires_in:
+                    type: integer
+                    description: Durée de validité du code, en secondes.
+        "400":
+          description: Le contact est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "429":
+          description: Trop de demandes de code depuis cette adresse.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: Aucun envoi de code (SMS ou mail) n'est configuré.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /sessions/teacher:
+    post:
+      summary: Ouvre une session professeur avec le code remis par l'administrateur
+      description: >
+        Aucun SMS n'est envoyé au professeur : l'administrateur lui remet un
+        code à 8 caractères, à usage unique. Ce code se génère avec
+        `go run ./cmd/teacher-login-code -contact <numéro ou mail>`.
+      operationId: createTeacherSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  description: Code à 8 caractères, avec ou sans tiret.
+      responses:
+        "201":
+          description: La session est ouverte et le jeton est renvoyé une seule fois.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionOuverte"
+        "401":
+          description: Le code est inconnu, expiré ou déjà utilisé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "429":
+          description: Trop de tentatives depuis cette adresse.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /sessions:
+    post:
+      summary: Ouvre une session avec le code reçu
+      operationId: createSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [contact, code]
+              properties:
+                contact:
+                  type: string
+                code:
+                  type: string
+                  description: Code à 6 chiffres reçu par SMS ou par mail.
+      responses:
+        "201":
+          description: La session est ouverte et le jeton est renvoyé une seule fois.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionOuverte"
+        "400":
+          description: Le contact est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Le code est faux ou déjà utilisé.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "410":
+          description: Le code a expiré.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le type de contenu n'est pas application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "429":
+          description: Trop d'essais sur ce code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/course-sources:
+    post:
+      summary: Importe un PDF ou une image et lance l'extraction OCR
+      description: >
+        Le format réel est vérifié à partir des octets (PDF, PNG, JPEG ou WEBP),
+        jamais du seul nom de fichier. Le document original est conservé dans le
+        bucket privé, puis transmis à Mistral OCR. La clé MISTRAL_API_KEY reste
+        exclusivement côté serveur. Un PDF de plusieurs pages peut demander
+        plusieurs dizaines de secondes.
+      operationId: createTeacherCourseSource
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                file_name:
+                  type: string
+                  maxLength: 180
+                  description: Nom d'origine ; à défaut, celui du fichier multipart.
+                course_id:
+                  type: string
+                  format: uuid
+                  description: Cours du professeur auquel rattacher la source.
+      responses:
+        "201":
+          description: Le texte a été extrait et la source enregistrée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceCours"
+        "400":
+          description: Requête invalide ou fichier vide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Le cours indiqué est introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "413":
+          description: Le fichier dépasse MISTRAL_OCR_MAX_PDF_BYTES ou MISTRAL_OCR_MAX_IMAGE_BYTES.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "415":
+          description: Le format réel du fichier n'est pas accepté.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "422":
+          description: Document illisible, trop long ou réponse OCR invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "429":
+          description: Le fournisseur OCR limite le débit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "502":
+          description: Le fournisseur OCR a refusé l'authentification.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: Extraction OCR ou stockage non configuré, ou fournisseur indisponible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "504":
+          description: Le fournisseur OCR n'a pas répondu dans MISTRAL_OCR_TIMEOUT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    get:
+      summary: Liste les sources de cours du professeur
+      operationId: listTeacherCourseSources
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: course_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Les sources du professeur, de la plus récente à la plus ancienne.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourcesCours"
+        "400":
+          description: Identifiant de cours invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/course-sources/{sourceId}:
+    get:
+      summary: Lit une source de cours
+      operationId: getTeacherCourseSource
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "200":
+          description: La source demandée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceCours"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La source est introuvable, y compris si elle appartient à un autre professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    patch:
+      summary: Corrige le texte, valide la source ou la rattache à un cours
+      description: >
+        Les champs sont facultatifs mais au moins un doit être présent.
+        `course_id` à la chaîne vide détache la source de son cours.
+        Une source ne peut être rattachée qu'une fois validée.
+      operationId: updateTeacherCourseSource
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                text:
+                  type: string
+                  maxLength: 1000000
+                pages:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [index, text]
+                    properties:
+                      index:
+                        type: integer
+                        minimum: 0
+                      text:
+                        type: string
+                validated:
+                  type: boolean
+                course_id:
+                  type: string
+                  description: UUID du cours, ou chaîne vide pour détacher la source.
+      responses:
+        "200":
+          description: La source mise à jour.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceCours"
+        "400":
+          description: Requête invalide, source non extraite ou page inconnue.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La source ou le cours est introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    delete:
+      summary: Supprime une source et son fichier
+      operationId: deleteTeacherCourseSource
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "204":
+          description: La source et son fichier sont supprimés.
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La source est introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/course-sources/{sourceId}/extract:
+    post:
+      summary: Relance l'extraction OCR d'une source déjà stockée
+      operationId: retryTeacherCourseSourceExtraction
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "200":
+          description: Le résultat de la nouvelle extraction.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceCours"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La source est introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "413":
+          description: Le fichier stocké dépasse la limite configurée.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "422":
+          description: Document illisible, trop long ou réponse OCR invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: Extraction OCR ou stockage non configuré, ou fournisseur indisponible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "504":
+          description: Le fournisseur OCR n'a pas répondu dans le délai.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/course-sources/{sourceId}/file:
+    get:
+      summary: Renvoie un lien signé vers le fichier original
+      operationId: getTeacherCourseSourceFile
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      responses:
+        "200":
+          description: Un lien privé de courte durée.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expires_at]
+                properties:
+                  url:
+                    type: string
+                    format: uri
+                  expires_at:
+                    type: string
+                    format: date-time
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La source est introuvable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: Le stockage n'est pas configuré.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    SourceId:
+      name: sourceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    TeacherClassDocumentSharingSettings:
+      type: object
+      additionalProperties: false
+      required: [subject_id, target_students, target_parents, duration_hours]
+      properties:
+        subject_id:
+          type: [string, "null"]
+          format: uuid
+          description: Identifiant de matière de la classe, ou null pour toutes les matières.
+        message:
+          type: string
+          description: Message privé enregistré avec les préférences du professeur.
+        target_students:
+          type: boolean
+        target_parents:
+          type: boolean
+        duration_hours:
+          type: integer
+          enum: [24, 48, 168, 336]
+    SourceCoursPage:
+      type: object
+      required: [index, text]
+      properties:
+        index:
+          type: integer
+          minimum: 0
+          description: Index renvoyé par le fournisseur ; l'ordre d'affichage suit le tri croissant.
+        text:
+          type: string
+          description: Markdown extrait pour cette page.
+        header:
+          type: string
+        footer:
+          type: string
+        tables:
+          type: array
+          items:
+            type: object
+            required: [format, content]
+            properties:
+              format:
+                type: string
+                enum: [markdown, html]
+              content:
+                type: string
+        images:
+          type: array
+          items:
+            type: object
+            required: [id, top_left_x, top_left_y, bottom_right_x, bottom_right_y, stored]
+            properties:
+              id:
+                type: string
+              top_left_x:
+                type: number
+              top_left_y:
+                type: number
+              bottom_right_x:
+                type: number
+              bottom_right_y:
+                type: number
+              stored:
+                type: boolean
+                description: Vrai si l'image extraite est conservée dans le stockage privé.
+        blocks:
+          type: array
+          items:
+            type: object
+            required: [type, content]
+            properties:
+              type:
+                type: string
+                description: Type de bloc renvoyé par le fournisseur (title, text, list, table, image, equation...).
+              content:
+                type: string
+              top_left_x:
+                type: number
+              top_left_y:
+                type: number
+              bottom_right_x:
+                type: number
+              bottom_right_y:
+                type: number
+    SourceCours:
+      type: object
+      required:
+        - id
+        - source_type
+        - status
+        - file_name
+        - mime_type
+        - size_bytes
+        - page_count
+        - text
+        - pages
+        - validated
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        course_id:
+          type: string
+          format: uuid
+          description: Absent tant que la source n'est pas rattachée à un cours.
+        source_type:
+          type: string
+          enum: [pdf, image]
+        status:
+          type: string
+          enum: [processing, ready, failed]
+        file_name:
+          type: string
+        mime_type:
+          type: string
+        size_bytes:
+          type: integer
+          minimum: 0
+        page_count:
+          type: integer
+          minimum: 0
+        text:
+          type: string
+          description: Texte complet, éditable, recalculé à partir des pages lorsqu'elles changent.
+        pages:
+          type: array
+          items:
+            $ref: "#/components/schemas/SourceCoursPage"
+        model:
+          type: string
+        validated:
+          type: boolean
+        failure_code:
+          type: string
+          description: Code stable lorsque status vaut failed.
+        created_at:
+          type: string
+          format: date-time
+    SourcesCours:
+      type: object
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/SourceCours"
+    MatiereAjoutee:
+      type: object
+      required: [id, name, level, school_name, subject_name, join_code]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifiant de la classe, inchangé.
+        name:
+          type: string
+        level:
+          type: string
+        school_name:
+          type: string
+        subject_name:
+          type: string
+        join_code:
+          type: string
+          description: Code de rattachement, identique pour toutes les matières de la classe.
+    DetailClasseChapitre:
+      type: object
+      required: [id, title, first_page, last_page, page, note, attachments]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        first_page:
+          type: integer
+          nullable: true
+        last_page:
+          type: integer
+          nullable: true
+        page:
+          type: string
+          description: Libellé de page exact saisi dans le syllabus.
+        note:
+          type: string
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/DetailClasseChapitreRessource"
+    DetailClasseChapitreRessource:
+      type: object
+      required: [id, title, kind]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        kind:
+          type: string
+          enum: [cours, exercice]
+    DetailClasseCreneau:
+      type: object
+      required: [day, time, room]
+      properties:
+        day:
+          type: string
+          description: Abréviation française du jour (lun., mar., mer., jeu., ven.).
+        time:
+          type: string
+          description: Plage horaire hebdomadaire, par exemple « 8h – 10h ».
+        room:
+          type: string
+          description: Chaîne vide lorsque la séance n'a pas de salle.
+    DetailClasseMatiere:
+      type: object
+      required: [id, name, teacher, annual_hours, chapters, slots]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        teacher:
+          type: string
+          description: Chaîne vide lorsque la matière n'a pas d'enseignant affecté.
+        annual_hours:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 2000
+        chapters:
+          type: array
+          items:
+            $ref: "#/components/schemas/DetailClasseChapitre"
+        slots:
+          type: array
+          description: Créneaux hebdomadaires récurrents de la matière.
+          items:
+            $ref: "#/components/schemas/DetailClasseCreneau"
+    DetailClasseSeance:
+      type: object
+      required: [id, title, starts_at, ends_at, room, chapter, published]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        room:
+          type: string
+        chapter:
+          type: string
+          description: Chaîne vide lorsque la séance n'est rattachée à aucun chapitre.
+        published:
+          type: boolean
+    DetailClasse:
+      type: object
+      required:
+        - id
+        - name
+        - level
+        - school_name
+        - student_count
+        - male_count
+        - female_count
+        - annual_hours
+        - join_code
+        - subject
+        - room
+        - schedule
+        - chapter
+        - next_lesson
+        - subjects
+        - lessons
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        level:
+          type: string
+        school_name:
+          type: string
+        student_count:
+          type: integer
+          minimum: 0
+        male_count:
+          type: integer
+          minimum: 0
+        female_count:
+          type: integer
+          minimum: 0
+        annual_hours:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 2000
+        join_code:
+          type: string
+          nullable: true
+          description: "Code de rattachement en clair. Null pour une classe créée avant le stockage en clair : utiliser POST /teachers/classes/{classId}/join-code."
+        subject:
+          type: string
+          description: "Nom de la première matière, ou chaîne vide s'il n'y en a aucune."
+        room:
+          type: string
+          nullable: true
+        schedule:
+          type: string
+          nullable: true
+        chapter:
+          type: string
+          nullable: true
+        next_lesson:
+          type: string
+          nullable: true
+        subjects:
+          type: array
+          items:
+            $ref: "#/components/schemas/DetailClasseMatiere"
+        lessons:
+          type: array
+          description: Séances non annulées, triées de la plus ancienne à la plus récente.
+          items:
+            $ref: "#/components/schemas/DetailClasseSeance"
+    SanteSMS:
+      type: object
+      required: [status, environment, delivery]
+      properties:
+        status:
+          type: string
+          enum: [configured, unavailable]
+        environment:
+          type: string
+          enum: [test, live]
+        delivery:
+          type: string
+          const: not_checked
+    DemandeOTP:
+      type: object
+      additionalProperties: false
+      properties:
+        phone:
+          type: string
+          minLength: 8
+          maxLength: 32
+          description: Numéro international E.164, ou numéro local congolais à 9 chiffres.
+        contact:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: Alias conservé pour les clients des routes de connexion existantes.
+      anyOf:
+        - required: [phone]
+        - required: [contact]
+    OTPEnvoye:
+      type: object
+      required: [sent, status, expires_in, delivery_status]
+      properties:
+        sent:
+          type: boolean
+          const: true
+          description: Compatibilité historique; ne prouve pas une livraison réseau.
+        status:
+          type: string
+          const: accepted
+        expires_in:
+          type: integer
+          const: 300
+        delivery_status:
+          type: string
+          const: not_confirmed
+          description: Le statut de livraison réseau n'est pas vérifié.
+    VerificationOTP:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        phone:
+          type: string
+          minLength: 8
+          maxLength: 32
+        contact:
+          type: string
+          minLength: 1
+          maxLength: 254
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+      anyOf:
+        - required: [phone]
+        - required: [contact]
+    EtatSante:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, ready, not_ready]
+    CompteCree:
+      type: object
+      required: [user_id, status, access_token, token_type, expires_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          const: created
+        access_token:
+          type: string
+          description: Jeton Bearer de session élève de sept jours; à garder secret.
+        token_type:
+          type: string
+          const: Bearer
+        expires_at:
+          type: string
+          format: date-time
+        join_token:
+          type: string
+          description: Jeton à usage unique pour POST /classes/join; présent si le rattachement en ligne est disponible.
+        join_token_expires_at:
+          type: string
+          format: date-time
+    CompteProfesseurCree:
+      type: object
+      required: [user_id, school_id, school_name, status, role, access_token, token_type, expires_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        school_id:
+          type: string
+          format: uuid
+        school_name:
+          type: string
+        status:
+          type: string
+          const: created
+        role:
+          type: string
+          const: teacher
+        access_token:
+          type: string
+          description: Jeton Bearer à garder secret.
+        token_type:
+          type: string
+          const: Bearer
+        expires_at:
+          type: string
+          format: date-time
+    TableauDeBordProfesseur:
+      type: object
+      required: [date, classes, lessons, syllabus_items]
+      properties:
+        date:
+          type: string
+          format: date
+        classes:
+          type: array
+          items:
+            type: object
+            required: [id, name, level, school_name, student_count, male_count, female_count]
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              level:
+                type: string
+              school_name:
+                type: string
+              student_count:
+                type: integer
+                minimum: 0
+              male_count:
+                type: integer
+                minimum: 0
+              female_count:
+                type: integer
+                minimum: 0
+        lessons:
+          type: array
+          items:
+            type: object
+            required: [id, title, starts_at, ends_at, room, class_name, subject_name, school_name, status]
+            properties:
+              id:
+                type: string
+                format: uuid
+              title:
+                type: string
+              starts_at:
+                type: string
+                format: date-time
+              ends_at:
+                type: string
+                format: date-time
+              room:
+                type: string
+              class_name:
+                type: string
+              subject_name:
+                type: string
+              school_name:
+                type: string
+              status:
+                type: string
+                enum: [planned, prepared, published]
+        syllabus_items:
+          type: array
+          description: Chapitres prévus pour la date ou encore en retard.
+          items:
+            type: object
+            required:
+              [id, chapter_number, chapter_title, subtitles, completed_subtitles, class_name, subject_name, school_name, scheduled_on, overdue]
+            properties:
+              id:
+                type: string
+                format: uuid
+              chapter_number:
+                type: integer
+                minimum: 1
+              chapter_title:
+                type: string
+              subtitles:
+                type: array
+                items:
+                  type: string
+              completed_subtitles:
+                type: array
+                items:
+                  type: string
+              class_name:
+                type: string
+              subject_name:
+                type: string
+              school_name:
+                type: string
+              scheduled_on:
+                type: string
+                format: date
+              overdue:
+                type: boolean
+    ClasseProfesseurCree:
+      type: object
+      required: [id, name, level, school_name, subject_name, join_code]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        level:
+          type: string
+        school_name:
+          type: string
+        subject_name:
+          type: string
+        join_code:
+          type: string
+          description: Code de partage de la classe. Il est renvoyé uniquement à sa création.
+    BlocCours:
+      type: object
+      required: [kind, text, attachment, answer]
+      properties:
+        kind:
+          type: string
+          enum: [heading, paragraph, image, pdf, link, exercise]
+        text:
+          type: string
+          maxLength: 5000
+        attachment:
+          type: string
+          maxLength: 255
+          description: Nom du fichier joint, pour une image ou un PDF.
+        answer:
+          type: string
+          maxLength: 2000
+          description: Corrigé d'un exercice.
+    SectionCours:
+      type: object
+      required: [title, blocks]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        blocks:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/BlocCours"
+    CoursProfesseur:
+      type: object
+      required: [id, class_id, title, status, sections]
+      properties:
+        id:
+          type: string
+          format: uuid
+        class_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        status:
+          type: string
+          enum: [draft, published]
+        source_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Les sources OCR rattachées, dans l'ordre du cours.
+        sections:
+          type: array
+          maxItems: 30
+          items:
+            $ref: "#/components/schemas/SectionCours"
+    ListeCoursProfesseur:
+      type: object
+      required: [courses]
+      properties:
+        courses:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoursProfesseur"
+    BlocCoursEleve:
+      type: object
+      required: [kind, text, attachment]
+      properties:
+        kind:
+          type: string
+          enum: [heading, paragraph, image, pdf, link, exercise]
+        text:
+          type: string
+        attachment:
+          type: string
+    SectionCoursEleve:
+      type: object
+      required: [title, blocks]
+      properties:
+        title:
+          type: string
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlocCoursEleve"
+    CoursEleve:
+      type: object
+      required: [id, class_id, class_name, title, sections]
+      properties:
+        id:
+          type: string
+          format: uuid
+        class_id:
+          type: string
+          format: uuid
+        class_name:
+          type: string
+        title:
+          type: string
+        sections:
+          type: array
+          items:
+            $ref: "#/components/schemas/SectionCoursEleve"
+    ListeCoursEleve:
+      type: object
+      required: [courses]
+      properties:
+        courses:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoursEleve"
+    CreneauEmploiDuTempsEleve:
+      type: object
+      required: [id, class_id, class_name, subject, teacher, weekday, time, room]
+      properties:
+        id:
+          type: string
+          format: uuid
+        class_id:
+          type: string
+          format: uuid
+        class_name:
+          type: string
+        subject:
+          type: string
+        teacher:
+          type: string
+        weekday:
+          type: integer
+          minimum: 1
+          maximum: 7
+          description: Jour ISO de la semaine (1 lundi, 7 dimanche).
+        time:
+          type: string
+          description: Plage horaire valide, par exemple « 8h – 10h ».
+        room:
+          type: string
+    EmploiDuTempsEleve:
+      type: object
+      required: [slots]
+      properties:
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/CreneauEmploiDuTempsEleve"
+    CoursDuJourEleve:
+      type: object
+      required: [date, lessons, syllabus_items]
+      properties:
+        date:
+          type: string
+          format: date
+        lessons:
+          type: array
+          items:
+            $ref: "#/components/schemas/SeanceCoursDuJourEleve"
+        syllabus_items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ElementSyllabusDuJourEleve"
+    SeanceCoursDuJourEleve:
+      type: object
+      required:
+        - id
+        - title
+        - starts_at
+        - ends_at
+        - room
+        - class_name
+        - subject_name
+        - school_name
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        room:
+          type: string
+        class_name:
+          type: string
+        subject_name:
+          type: string
+        school_name:
+          type: string
+        status:
+          type: string
+    ElementSyllabusDuJourEleve:
+      type: object
+      required:
+        - id
+        - chapter_number
+        - chapter_title
+        - subtitles
+        - completed_subtitles
+        - class_name
+        - subject_name
+        - school_name
+        - scheduled_on
+        - overdue
+      properties:
+        id:
+          type: string
+          format: uuid
+        chapter_number:
+          type: integer
+          minimum: 1
+        chapter_title:
+          type: string
+        subtitles:
+          type: array
+          items:
+            type: string
+        completed_subtitles:
+          type: array
+          items:
+            type: string
+        class_name:
+          type: string
+        subject_name:
+          type: string
+        school_name:
+          type: string
+        scheduled_on:
+          type: string
+          format: date
+        overdue:
+          type: boolean
+    AgendaEleve:
+      type: object
+      required: [events, homework]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvenementAgendaEleve"
+        homework:
+          type: array
+          items:
+            $ref: "#/components/schemas/DevoirAgendaEleve"
+    AgendaSemaineEleve:
+      type: object
+      required: [label, days, homework, tests, announcements]
+      properties:
+        label:
+          type: string
+        days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            type: array
+            items:
+              type: object
+              required: [time, subject, room, room_changed]
+              properties:
+                time:
+                  type: string
+                subject:
+                  type: string
+                room:
+                  type: string
+                room_changed:
+                  type: boolean
+        homework:
+          type: array
+          items:
+            type: object
+            required: [id, subject, title, due_at, given_on, instructions, done]
+            properties:
+              id:
+                type: string
+                format: uuid
+              subject:
+                type: string
+              title:
+                type: string
+              due_at:
+                type: string
+                format: date
+              given_on:
+                type: string
+              instructions:
+                type: string
+              done:
+                type: boolean
+              session_id:
+                type: string
+                format: uuid
+              exercise_id:
+                type: string
+                format: uuid
+              platform:
+                type: string
+        tests:
+          type: array
+          items:
+            type: object
+            required: [id, subject, title, when, days_left, summary, topics, material, announced]
+            properties:
+              id:
+                type: string
+                format: uuid
+              subject:
+                type: string
+              title:
+                type: string
+              when:
+                type: string
+              days_left:
+                type: integer
+              summary:
+                type: string
+              topics:
+                type: array
+                items:
+                  type: object
+                  required: [title, detail]
+                  properties:
+                    title:
+                      type: string
+                    detail:
+                      type: string
+                    chapter_id:
+                      type: string
+                      format: uuid
+              material:
+                type: string
+              announced:
+                type: string
+        announcements:
+          type: array
+          items:
+            type: object
+            required: [id, kind, title, body, starts_at, urgent]
+            properties:
+              id:
+                type: string
+                format: uuid
+              kind:
+                type: string
+                enum: [homework, late, room_change, test, administration, meeting, general]
+              title:
+                type: string
+              body:
+                type: string
+              starts_at:
+                type: string
+                format: date-time
+              expires_at:
+                type: string
+                format: date-time
+                nullable: true
+              urgent:
+                type: boolean
+    EvenementAgendaEleve:
+      type: object
+      required: [id, type, kind, subject, title, body, summary, material, starts_at, created_at, urgent, topics]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [assessment, announcement]
+        kind:
+          type: string
+          enum: [homework, late, room_change, test, administration, meeting, general]
+        subject:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        summary:
+          type: string
+        material:
+          type: string
+        starts_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        urgent:
+          type: boolean
+        topics:
+          type: array
+          items:
+            type: object
+            required: [title, detail]
+            properties:
+              title:
+                type: string
+              detail:
+                type: string
+              chapter_id:
+                type: string
+                format: uuid
+    DevoirAgendaEleve:
+      type: object
+      required: [id, subject, title, instructions, assigned_at, due_at, done]
+      properties:
+        id:
+          type: string
+          format: uuid
+        subject:
+          type: string
+        title:
+          type: string
+        instructions:
+          type: string
+        assigned_at:
+          type: string
+          format: date-time
+        due_at:
+          type: string
+          format: date-time
+        exercise_id:
+          type: string
+          format: uuid
+        lesson_id:
+          type: string
+          format: uuid
+        platform:
+          type: string
+        done:
+          type: boolean
+    EtatDevoirEleve:
+      type: object
+      additionalProperties: false
+      required: [done]
+      properties:
+        done:
+          type: boolean
+    ListeNotesLibresEleve:
+      type: object
+      required: [notes]
+      properties:
+        notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/NoteLibreEleve"
+    NoteLibreEleve:
+      type: object
+      required: [id, content, bold_ranges, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        content:
+          type: string
+        class_subject_id:
+          type: string
+          format: uuid
+        subject:
+          type: string
+        chapter_id:
+          type: string
+          format: uuid
+        chapter_title:
+          type: string
+        lesson_id:
+          type: string
+          format: uuid
+        lesson_title:
+          type: string
+        bold_ranges:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlageTexteNoteLibre"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    NoteLibreEleveInput:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        class_subject_id:
+          type: string
+          format: uuid
+        chapter_id:
+          type: string
+          format: uuid
+        lesson_id:
+          type: string
+          format: uuid
+        bold_ranges:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/PlageTexteNoteLibre"
+    PlageTexteNoteLibre:
+      type: object
+      additionalProperties: false
+      required: [start, end]
+      properties:
+        start:
+          type: integer
+          minimum: 0
+        end:
+          type: integer
+          minimum: 1
+    IdentifiantAgenda:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+    CreationDevoirProfesseur:
+      type: object
+      additionalProperties: false
+      required: [title, due_at]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        instructions:
+          type: string
+          maxLength: 4000
+        due_at:
+          type: string
+          format: date-time
+        exercise_id:
+          type: string
+          format: uuid
+        lesson_id:
+          type: string
+          format: uuid
+        platform:
+          type: string
+          maxLength: 80
+    CreationControleProfesseur:
+      type: object
+      additionalProperties: false
+      required: [title, scheduled_at]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        summary:
+          type: string
+          maxLength: 4000
+        scheduled_at:
+          type: string
+          format: date-time
+        material:
+          type: string
+          maxLength: 1000
+        topics:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [title]
+            properties:
+              title:
+                type: string
+                minLength: 1
+                maxLength: 200
+              detail:
+                type: string
+                maxLength: 4000
+              chapter_id:
+                type: string
+                format: uuid
+    CreationAnnonceProfesseur:
+      type: object
+      additionalProperties: false
+      required: [kind, title, body]
+      properties:
+        kind:
+          type: string
+          enum: [room_change, test, administration, meeting, general, late, homework]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        urgent:
+          type: boolean
+        updates_notebook:
+          type: boolean
+        starts_at:
+          type: string
+          format: date-time
+        target_students:
+          type: boolean
+          description: Publier aux élèves de la classe.
+          default: true
+        target_parents:
+          type: boolean
+          description: Cibler les parents des élèves de la classe.
+          default: false
+        duration_hours:
+          type: integer
+          enum: [24, 48, 168, 336]
+          description: Durée de visibilité en heures après le début de l'annonce.
+          default: 24
+    DocumentSac:
+      type: object
+      required: [id, title, kind, content, summary, class_name, file_name, mime_type, size_bytes, synced, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        kind:
+          type: string
+          enum: [cours, exercice]
+        content:
+          type: string
+        summary:
+          type: string
+        class_name:
+          type: string
+          description: Nom de la classe, vide si le document n'est rattaché à aucune classe.
+        file_name:
+          type: string
+          description: Nom d'origine du fichier, vide pour une note sans fichier.
+        mime_type:
+          type: string
+        size_bytes:
+          type: integer
+          minimum: 0
+        synced:
+          type: boolean
+          description: Vrai quand le fichier est dans le bucket privé.
+        created_at:
+          type: string
+          format: date-time
+    PlaylistSac:
+      type: object
+      required: [id, name, document_ids]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        document_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+    SacProfesseur:
+      type: object
+      required: [documents, playlists]
+      properties:
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocumentSac"
+        playlists:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlaylistSac"
+    LienDocumentSac:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Lien signé de courte durée, à ne pas partager.
+        expires_at:
+          type: string
+          format: date-time
+    SessionOuverte:
+      type: object
+      required: [access_token, token_type, expires_at, user]
+      properties:
+        access_token:
+          type: string
+          description: Jeton Bearer à garder secret.
+        token_type:
+          type: string
+          const: Bearer
+        expires_at:
+          type: string
+          format: date-time
+        user:
+          type: object
+          required: [id, first_name, last_name, phone, email, birth_date, roles]
+          properties:
+            id:
+              type: string
+              format: uuid
+            first_name:
+              type: string
+            last_name:
+              type: string
+            phone:
+              type: string
+            email:
+              type: string
+            birth_date:
+              type: string
+              description: Date ISO (AAAA-MM-JJ), vide si le compte n'en a pas.
+            roles:
+              type: array
+              items:
+                type: string
+                enum: [student, teacher, parent, solo]
+        school:
+          type: object
+          description: Premier établissement du professeur, absent pour les autres rôles.
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+    ErreurAPI:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [invalid_request, contact_unavailable, teacher_code_invalid, teacher_registration_rate_limited, unsupported_media_type, account_creation_failed, invalid_date, unauthorized, teacher_role_required, dashboard_unavailable, school_not_assigned, class_creation_failed, class_not_assigned, course_not_found, courses_unavailable, course_save_failed, document_not_found, playlist_not_found, playlist_exists, storage_unavailable, file_rejected, sac_unavailable, sac_write_failed, login_code_unavailable, login_code_failed, invalid_code, code_expired, too_many_attempts, login_failed]
