@@ -39,6 +39,25 @@ func (s *loginStub) Execute(_ context.Context, contact, code string) (applicatio
 	return s.result, s.err
 }
 
+type teacherCodeLoginStub struct {
+	contact string
+	code    string
+	result  application.LoginResult
+	err     error
+	calls   int
+}
+
+func (s *teacherCodeLoginStub) Execute(
+	_ context.Context,
+	contact string,
+	code string,
+) (application.LoginResult, error) {
+	s.calls++
+	s.contact = contact
+	s.code = code
+	return s.result, s.err
+}
+
 func loginRequestFor(t *testing.T, target, body string) *http.Request {
 	t.Helper()
 	request := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
@@ -81,6 +100,52 @@ func TestLoginCodeHTTPAcceptsPhoneField(t *testing.T) {
 	handler.ServeHTTP(response, loginRequestFor(t, "/api/v1/auth/otp/send", `{"phone":"+242069611047"}`))
 	if response.Code != http.StatusAccepted || service.contact != "+242069611047" {
 		t.Fatalf("statut=%d contact=%q corps=%s", response.Code, service.contact, response.Body.String())
+	}
+}
+
+func TestTeacherCodeLoginHTTPAcceptsContactAndCode(t *testing.T) {
+	service := &teacherCodeLoginStub{
+		result: application.LoginResult{
+			AccessToken: "teacher-session",
+			User: application.LoginUser{
+				ID: "a1b2c3d4-e5f6-4711-8910-111213141516",
+			},
+		},
+	}
+	handler, err := NewTeacherCodeLoginHandler(service, loginLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, loginRequestFor(
+		t,
+		"/api/v1/sessions/teacher",
+		`{"contact":"prof@example.test","code":"EW9S-N2CD"}`,
+	))
+
+	if response.Code != http.StatusCreated ||
+		service.calls != 1 ||
+		service.contact != "prof@example.test" ||
+		service.code != "EW9S-N2CD" {
+		t.Fatalf("statut=%d appels=%d contact=%q code=%q corps=%s",
+			response.Code, service.calls, service.contact, service.code, response.Body.String())
+	}
+}
+
+func TestTeacherCodeLoginHTTPRejectsUnknownFields(t *testing.T) {
+	service := &teacherCodeLoginStub{}
+	handler, err := NewTeacherCodeLoginHandler(service, loginLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, loginRequestFor(
+		t,
+		"/api/v1/sessions/teacher",
+		`{"contact":"prof@example.test","code":"EW9S-N2CD","admin":true}`,
+	))
+	if response.Code != http.StatusBadRequest || service.calls != 0 {
+		t.Fatalf("statut=%d appels=%d corps=%s", response.Code, service.calls, response.Body.String())
 	}
 }
 

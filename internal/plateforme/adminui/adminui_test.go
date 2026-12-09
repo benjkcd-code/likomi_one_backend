@@ -23,6 +23,23 @@ func TestHandlerSertLaPage(t *testing.T) {
 	if !strings.Contains(response.Body.String(), "Administration — codes professeurs") {
 		t.Fatalf("contenu de la page inattendu")
 	}
+	for _, contenu := range []string{
+		"Code permanent de reconnexion",
+		"Permanent et réutilisable jusqu'à son remplacement",
+		"/api/v1/admin/teacher-login-codes",
+		"contact: contact,",
+		"http://localhost:8080",
+		"const LOCAL_API =",
+	} {
+		if !strings.Contains(response.Body.String(), contenu) {
+			t.Errorf("contenu de reconnexion permanent absent: %q", contenu)
+		}
+	}
+	if strings.Contains(response.Body.String(), "days-reconnexion") ||
+		strings.Contains(response.Body.String(), "à usage unique") ||
+		strings.Contains(response.Body.String(), "onrender.com") {
+		t.Fatal("la page admin ne doit pas viser Render ni présenter le code comme temporaire")
+	}
 }
 
 func TestHandlerRefuseAutresMethodes(t *testing.T) {

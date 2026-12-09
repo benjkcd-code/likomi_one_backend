@@ -37,7 +37,15 @@ func NewVerifyTeacherLoginCode(
 	return &VerifyTeacherLoginCode{repository: repository, clock: clock}, nil
 }
 
-func (uc *VerifyTeacherLoginCode) Execute(ctx context.Context, code string) (LoginResult, error) {
+func (uc *VerifyTeacherLoginCode) Execute(
+	ctx context.Context,
+	contact string,
+	code string,
+) (LoginResult, error) {
+	normalizedContact, err := normaliserContact(contact)
+	if err != nil {
+		return LoginResult{}, ErrInvalidLoginContact
+	}
 	normalized, err := domaine.NormalizeTeacherCode(code)
 	if err != nil {
 		return LoginResult{}, ErrInvalidLoginCode
@@ -61,6 +69,9 @@ func (uc *VerifyTeacherLoginCode) Execute(ctx context.Context, code string) (Log
 	}
 	if err != nil {
 		return LoginResult{}, err
+	}
+	if !teacherContactMatches(user, normalizedContact) {
+		return LoginResult{}, ErrLoginCodeNotFound
 	}
 	estProfesseur := false
 	for _, role := range user.Roles {
@@ -92,4 +103,14 @@ func (uc *VerifyTeacherLoginCode) Execute(ctx context.Context, code string) (Log
 		expires = created
 	}
 	return LoginResult{AccessToken: accessToken, ExpiresAt: expires, User: user}, nil
+}
+
+func teacherContactMatches(user LoginUser, contact string) bool {
+	for _, candidate := range []string{user.Phone, user.Email} {
+		normalized, err := normaliserContact(candidate)
+		if err == nil && normalized == contact {
+			return true
+		}
+	}
+	return false
 }

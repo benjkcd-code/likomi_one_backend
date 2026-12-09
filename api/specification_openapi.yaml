@@ -3246,8 +3246,11 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [code]
+              required: [contact, code]
               properties:
+                contact:
+                  type: string
+                  description: Mail ou numéro associé au compte professeur.
                 code:
                   type: string
                   description: Code à 8 caractères, avec ou sans tiret.
@@ -3259,7 +3262,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/SessionOuverte"
         "401":
-          description: Le code est inconnu ou invalide.
+          description: Le contact et le code ne correspondent pas à un compte professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "400":
+          description: Le contact est absent ou invalide.
           content:
             application/json:
               schema:

@@ -145,7 +145,7 @@ Un professeur **ne reçoit pas de SMS**. L'administrateur lui remet un code à 8
 
 - Génération, côté serveur : `go run ./cmd/teacher-login-code -contact 057084427` (ou `-user-id <UUID>`). `DATABASE_URL` est lu dans l'environnement, ou dans `.env`. Le code est permanent et réutilisable jusqu'à sa prochaine régénération.
 - Le code est stocké sous forme d'empreinte SHA-256 (`teacher_login_codes`) et **n'est affiché qu'une fois**, dans la console de l'administrateur.
-- `POST /api/v1/sessions/teacher` avec `{"code":"EW9S-N2CD"}`. Réponse `201` identique à `POST /sessions` : jeton de 7 jours, profil du professeur et son établissement.
+- `POST /api/v1/sessions/teacher` avec `{"contact":"prof@example.test","code":"EW9S-N2CD"}`. Le contact (mail ou téléphone) doit correspondre au compte associé au code. Réponse `201` identique à `POST /sessions` : jeton de 7 jours, profil du professeur et son établissement.
 - Le code permanent est réutilisable : chaque connexion valide ouvre une nouvelle session Bearer. La régénération remplace l'ancien code du professeur.
 - Un compte sans rôle `teacher` est refusé par `403 teacher_role_required`.
 - Limite : 10 tentatives par adresse cliente sur 15 minutes.

@@ -208,7 +208,7 @@
 
     <section class="carte">
       <h2><span class="puce">2</span> Code de reconnexion</h2>
-      <p class="aide">À remettre à un professeur déjà inscrit. Le code est à usage unique, sans SMS ni mot de passe.</p>
+      <p class="aide">À remettre à un professeur déjà inscrit. Le code est permanent et réutilisable, sans SMS ni mot de passe. Générer un nouveau code remplace immédiatement l'ancien.</p>
       <form id="form-reconnexion">
         <div class="champ">
           <label for="contact">Professeur (téléphone ou e-mail)</label>
@@ -216,20 +216,11 @@
                  placeholder="+242… ou adresse e-mail" required>
           <datalist id="liste-contacts"></datalist>
         </div>
-        <div class="champ">
-          <label for="days-reconnexion">Durée de validité</label>
-          <select id="days-reconnexion">
-            <option value="7">7 jours</option>
-            <option value="30" selected>30 jours</option>
-            <option value="90">90 jours</option>
-            <option value="365">365 jours</option>
-          </select>
-        </div>
-        <button type="submit" id="btn-reconnexion">Générer le code</button>
+        <button type="submit" id="btn-reconnexion">Générer ou remplacer le code</button>
       </form>
       <div class="message" id="message-reconnexion"></div>
       <div class="resultat" id="resultat-reconnexion">
-        <div class="meta">Code de reconnexion</div>
+        <div class="meta">Code permanent de reconnexion</div>
         <div class="code" id="code-reconnexion">—</div>
         <div class="meta" id="meta-reconnexion"></div>
         <div class="actions">
@@ -264,8 +255,9 @@
     empreinte SHA-256 est conservée en base.
     <br>
     Ouvrez de préférence <span class="mono">http://localhost:8080/admin</span> en développement.
-    Depuis un autre serveur statique, l'API Render est visée par défaut ; vous pouvez la remplacer avec
-    <span class="mono">?api=https://likomi-one-backend.onrender.com</span>.
+    Depuis un serveur statique local (par exemple Live Server), les appels visent l'API locale
+    <span class="mono">http://localhost:8080</span>. Démarrez l'API en mode développement. Une autre API
+    de développement peut être indiquée avec <span class="mono">?api=http://localhost:8080</span>.
   </p>
 </main>
 
@@ -275,14 +267,13 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // En développement, une page servie par l'API utilise la même origine.
-  // Ailleurs, les appels visent Render, sauf surcharge explicite via ?api=.
-  const RENDER_API = "https://likomi-one-backend.onrender.com";
+  // La page admin n'existe qu'en développement; une copie statique vise l'API locale.
+  const LOCAL_API = "http://localhost:8080";
   const BASE_API = (() => {
     const force = new URLSearchParams(window.location.search).get("api");
     if (force) { return force.replace(/\/+$/, ""); }
     if (window.location.port === "8080") { return ""; }
-    return RENDER_API;
+    return LOCAL_API;
   })();
 
   async function appelApi(chemin, options) {
@@ -293,7 +284,7 @@
       }, options || {}));
     } catch (_) {
       throw new Error("API injoignable sur " + (BASE_API || window.location.origin) +
-        ". Vérifiez l'URL de l'API et les autorisations CORS.");
+        ". Démarrez l'API en APP_ENV=development ou vérifiez ?api=.");
     }
     let donnees = null;
     try { donnees = await reponse.json(); } catch (_) { donnees = null; }
@@ -340,7 +331,9 @@
 
   function afficherCode(prefixe, donnees) {
     $("code-" + prefixe).textContent = donnees.code;
-    const details = ["Valable jusqu'au " + formaterDate(donnees.expires_at)];
+    const details = prefixe === "reconnexion"
+      ? ["Permanent et réutilisable jusqu'à son remplacement"]
+      : ["Valable jusqu'au " + formaterDate(donnees.expires_at)];
     if (donnees.school) { details.push("Établissement : " + donnees.school.name); }
     if (donnees.teacher) {
       details.push("Professeur : " + donnees.teacher.first_name + " " + donnees.teacher.last_name);
@@ -405,7 +398,6 @@
         method: "POST",
         body: JSON.stringify({
           contact: contact,
-          valid_for_days: Number($("days-reconnexion").value),
         }),
       });
       afficherCode("reconnexion", donnees);

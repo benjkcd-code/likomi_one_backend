@@ -17,7 +17,7 @@ type loginCodeRequester interface {
 }
 
 type teacherCodeVerifier interface {
-	Execute(context.Context, string) (application.LoginResult, error)
+	Execute(context.Context, string, string) (application.LoginResult, error)
 }
 
 type loginVerifier interface {
@@ -158,17 +158,21 @@ func NewTeacherCodeLoginHandler(
 			return
 		}
 		var request struct {
-			Code string `json:"code"`
+			Contact string `json:"contact"`
+			Code    string `json:"code"`
 		}
 		if !decodeTeacherCourseBody(w, r, &request) {
 			return
 		}
 
-		result, err := service.Execute(r.Context(), request.Code)
+		result, err := service.Execute(r.Context(), request.Contact, request.Code)
 		switch {
 		case errors.Is(err, application.ErrInvalidLoginCode),
 			errors.Is(err, application.ErrLoginCodeNotFound):
 			writeAccountError(w, stdhttp.StatusUnauthorized, "invalid_code")
+			return
+		case errors.Is(err, application.ErrInvalidLoginContact):
+			writeAccountError(w, stdhttp.StatusBadRequest, "invalid_request")
 			return
 		case errors.Is(err, application.ErrTeacherRoleRequired):
 			writeAccountError(w, stdhttp.StatusForbidden, "teacher_role_required")
