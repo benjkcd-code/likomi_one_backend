@@ -20,13 +20,9 @@ import (
 func run() error {
 	contact := flag.String("contact", "", "numéro (+242… ou 9 chiffres) ou mail du professeur")
 	userID := flag.String("user-id", "", "identifiant UUID du professeur (au lieu de -contact)")
-	validFor := flag.Duration("valid-for", 30*24*time.Hour, "durée de validité du code")
 	envFile := flag.String("env-file", ".env", "fichier .env lu pour DATABASE_URL s'il n'est pas défini")
 	flag.Parse()
 
-	if *validFor <= 0 {
-		return errors.New("la durée -valid-for doit être positive")
-	}
 	recherche := strings.TrimSpace(*userID)
 	if recherche == "" {
 		normalise, err := normaliserRecherche(*contact)
@@ -70,19 +66,16 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("générer le code: %w", err)
 	}
-	expires := time.Now().UTC().Add(*validFor)
 	if err := repository.CreateTeacherLoginCode(
 		ctx,
 		professeur.ID,
 		codeHash,
-		expires,
 	); err != nil {
 		return err
 	}
 
 	fmt.Printf("Professeur : %s %s (%s)\n", professeur.FirstName, professeur.LastName, recherche)
-	fmt.Printf("Code de reconnexion (à communiquer une seule fois) : %s\n", code)
-	fmt.Printf("Valable jusqu'au %s\n", expires.Local().Format("02/01/2006 15:04"))
+	fmt.Printf("Code permanent de reconnexion (à communiquer une seule fois) : %s\n", code)
 	return nil
 }
 

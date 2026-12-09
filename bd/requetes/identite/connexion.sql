@@ -72,20 +72,19 @@ ORDER BY schools.name, schools.id
 LIMIT 1;
 
 -- name: CreateTeacherLoginCode :exec
-INSERT INTO teacher_login_codes (user_id, code_hash, expires_at)
+INSERT INTO teacher_login_codes (user_id, code_hash)
 VALUES (
     sqlc.arg('user_id'),
-    sqlc.arg('code_hash'),
-    sqlc.arg('expires_at')
-);
+    sqlc.arg('code_hash')
+)
+ON CONFLICT (user_id) DO UPDATE
+SET code_hash = EXCLUDED.code_hash,
+    created_at = now();
 
 -- name: ConsumeTeacherLoginCode :one
-UPDATE teacher_login_codes
-SET consumed_at = now()
-WHERE teacher_login_codes.code_hash = sqlc.arg('code_hash')
-  AND teacher_login_codes.consumed_at IS NULL
-  AND teacher_login_codes.expires_at > now()
-RETURNING user_id;
+SELECT user_id
+FROM teacher_login_codes
+WHERE teacher_login_codes.code_hash = sqlc.arg('code_hash');
 
 -- name: FindLoginUserByID :one
 SELECT

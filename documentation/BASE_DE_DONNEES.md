@@ -4,7 +4,7 @@ PostgreSQL est accédé par un pool `pgxpool`, créé dans `internal/plateforme/
 
 ## Migrations
 
-Goose applique les migrations dans `bd/migrations`. Le répertoire contient une migration technique conservée et sept migrations métier. La source métier reste `../likomi-one-main/database/schema.sql`; `bd/database/schema.sql` est une copie identique vérifiée lors de l'audit, pas une source indépendante. Ne pas modifier le schéma source ni prétendre qu'une base est installée sans exécution réelle.
+Goose applique les migrations dans `bd/migrations`. Le schéma initial est réparti en sept migrations métier, complétées par des migrations techniques et des évolutions numérotées. `bd/database/schema.sql` est le schéma utilisé par sqlc et doit refléter l'état du schéma après les migrations documentées; il ne remplace jamais une migration ni l'audit des éventuelles sources de schéma partagées. Ne pas prétendre qu'une base est installée sans exécution réelle.
 
 ```powershell
 $env:DATABASE_URL = "postgres://likomi:likomi@localhost:5432/likomi_one?sslmode=disable"
@@ -12,6 +12,12 @@ goose -dir bd/migrations postgres $env:DATABASE_URL up
 ```
 
 Les migrations déjà appliquées sont immuables; toute évolution reçoit un nouveau numéro.
+
+## Migration 00034 — consentement parental QR
+
+`00034_parental_consent_qr.sql` rend le contact parent facultatif (le nouveau parcours n'envoie pas de SMS), invalide les demandes SMS en attente, permet d'archiver une demande remplacée, ajoute les champs d'attestation indépendante (`parent_child_links.verified_at` et `verification_method`) et conserve l'historique des décisions dans `parental_consent_decisions`. Les deux champs d'attestation doivent être renseignés par une procédure de vérification externe avant qu'un parent puisse accepter ou refuser. Cette migration ne valide aucun lien préexistant automatiquement.
+
+Les demandes QR expirent au bout de 24 heures. Le statut `expired` est calculé à la lecture depuis `expires_at` et n'est pas persisté comme une décision. L'empreinte SHA-256 est stockée dans `parental_consents.invite_token_hash`; la référence claire est renvoyée une seule fois.
 
 ## Migration 00022 — notes de classe
 
@@ -54,7 +60,7 @@ Un document peut exister **sans fichier** (note saisie dans l'app), d'où une ta
 
 ## Migration 00016 — codes de reconnexion professeur
 
-`00016_teacher_login_codes.sql` ajoute `teacher_login_codes` : les codes à 8 caractères remis par l'administrateur à un professeur déjà inscrit. Empreinte SHA-256 unique, expiration (30 jours par défaut), `consumed_at` pour l'usage unique. Aucun lien avec `teacher_registration_codes`, qui sert à créer le compte : celui-ci sert à rouvrir une session, sans SMS.
+`00016_teacher_login_codes.sql` ajoute `teacher_login_codes` : les codes à 8 caractères remis par l'administrateur à un professeur déjà inscrit. `00035_teacher_login_codes_permanent.sql` retire l'expiration et l'usage unique, conserve une empreinte SHA-256 unique par professeur et fait de chaque code un code permanent réutilisable jusqu'à sa prochaine régénération. Aucun lien avec `teacher_registration_codes`, qui sert à créer le compte : celui-ci sert à rouvrir une session, sans SMS.
 
 ## Découpage retenu en 7 migrations Goose
 

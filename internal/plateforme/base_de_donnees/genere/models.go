@@ -653,18 +653,20 @@ type NotificationSetting struct {
 }
 
 type ParentChildLink struct {
-	ParentUserID pgtype.UUID
-	ChildUserID  pgtype.UUID
-	Relation     pgtype.Text
-	ConsentID    pgtype.UUID
-	LinkedAt     pgtype.Timestamptz
+	ParentUserID       pgtype.UUID
+	ChildUserID        pgtype.UUID
+	Relation           pgtype.Text
+	ConsentID          pgtype.UUID
+	VerifiedAt         pgtype.Timestamptz
+	VerificationMethod pgtype.Text
+	LinkedAt           pgtype.Timestamptz
 }
 
 type ParentalConsent struct {
 	ID              pgtype.UUID
 	ChildUserID     pgtype.UUID
 	ParentUserID    pgtype.UUID
-	ParentContact   string
+	ParentContact   pgtype.Text
 	Relation        pgtype.Text
 	Status          ConsentStatus
 	InviteTokenHash pgtype.Text
@@ -672,6 +674,15 @@ type ParentalConsent struct {
 	ExpiresAt       pgtype.Timestamptz
 	RespondedAt     pgtype.Timestamptz
 	ReminderSentAt  pgtype.Timestamptz
+	SupersededAt    pgtype.Timestamptz
+}
+
+type ParentalConsentDecision struct {
+	ID           pgtype.UUID
+	ConsentID    pgtype.UUID
+	ParentUserID pgtype.UUID
+	Decision     string
+	DecidedAt    pgtype.Timestamptz
 }
 
 type PushDevice struct {
@@ -859,12 +870,10 @@ type TeacherClassDocumentSharingSetting struct {
 }
 
 type TeacherLoginCode struct {
-	ID         pgtype.UUID
-	UserID     pgtype.UUID
-	CodeHash   string
-	ExpiresAt  pgtype.Timestamptz
-	ConsumedAt pgtype.Timestamptz
-	CreatedAt  pgtype.Timestamptz
+	ID        pgtype.UUID
+	UserID    pgtype.UUID
+	CodeHash  string
+	CreatedAt pgtype.Timestamptz
 }
 
 type TeacherRegistrationCode struct {

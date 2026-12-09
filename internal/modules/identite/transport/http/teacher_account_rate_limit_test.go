@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -48,6 +49,32 @@ func TestTeacherAccountRateLimiterReturnsRetryAfterAtLimit(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusNoContent {
 		t.Fatalf("la limite devait expirer: statut=%d", response.Code)
+	}
+}
+
+func TestRateLimiterAllowsEndpointSpecificErrorCode(t *testing.T) {
+	limiter, err := NewTeacherAccountRateLimiter(1, time.Minute, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := limiter.MiddlewareWithErrorCode(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+		"consent_rate_limited",
+	)
+	for attempt := 0; attempt < 2; attempt++ {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/parental-consents/reference", nil)
+		request.RemoteAddr = "192.0.2.10:12345"
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if attempt == 0 && response.Code != http.StatusNoContent {
+			t.Fatalf("première requête refusée: statut=%d", response.Code)
+		}
+		if attempt == 1 && (response.Code != http.StatusTooManyRequests ||
+			!strings.Contains(response.Body.String(), "consent_rate_limited")) {
+			t.Fatalf("code de limitation incorrect: statut=%d body=%s", response.Code, response.Body.String())
+		}
 	}
 }
 

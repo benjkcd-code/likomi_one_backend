@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/amarie/likomi-one-backend/internal/commun/horloge"
 	domaine "github.com/amarie/likomi-one-backend/internal/modules/identite/domain"
@@ -12,14 +11,14 @@ import (
 
 // TeacherLoginCodeWriter enregistre un code de reconnexion remis par l'admin.
 type TeacherLoginCodeWriter interface {
-	CreateTeacherLoginCode(context.Context, string, string, time.Time) error
+	CreateTeacherLoginCode(context.Context, string, string) error
 }
 
 // VerifyTeacherLoginCode ouvre une session professeur avec le code remis par
 // l'administrateur, sans SMS ni mot de passe.
 //
 // Le code fait 8 caractères, comme le code d'inscription : il est lisible au
-// téléphone et se recopie sans ambiguïté. Il est à usage unique et expire.
+// téléphone et se recopie sans ambiguïté. Il est permanent et réutilisable.
 type VerifyTeacherLoginCode struct {
 	repository LoginRepository
 	clock      horloge.Horloge

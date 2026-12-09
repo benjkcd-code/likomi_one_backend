@@ -7,6 +7,10 @@ import (
 	"time"
 
 	"github.com/amarie/likomi-one-backend/internal/commun/horloge"
+	famille "github.com/amarie/likomi-one-backend/internal/modules/famille"
+	familleapplication "github.com/amarie/likomi-one-backend/internal/modules/famille/application"
+	famillepostgres "github.com/amarie/likomi-one-backend/internal/modules/famille/infrastructure/postgres"
+	famillehttp "github.com/amarie/likomi-one-backend/internal/modules/famille/transport/http"
 	identiteapplication "github.com/amarie/likomi-one-backend/internal/modules/identite/application"
 	identiteesmsafrica "github.com/amarie/likomi-one-backend/internal/modules/identite/infrastructure/esmsafrica"
 	identitepostgres "github.com/amarie/likomi-one-backend/internal/modules/identite/infrastructure/postgres"
@@ -65,6 +69,66 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	requireSession, err := identitehttp.RequireSession(sessionAuthenticator, dependances.Journal)
 	if err != nil {
 		return nil, fmt.Errorf("composer la protection du tableau de bord professeur: %w", err)
+	}
+	familyRepository, err := famillepostgres.NewRepository(dependances.BaseDeDonnees)
+	if err != nil {
+		return nil, fmt.Errorf("composer le repository famille: %w", err)
+	}
+	familyModule, err := famille.New(famille.Dependencies{
+		Consents: familyRepository,
+		Clock:    horloge.Systeme{},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("composer le module famille: %w", err)
+	}
+	consentStatusHandler, createConsentHandler, publicConsentHandler, decideConsentHandler, err :=
+		famillehttp.NewConsentHandlers(
+			familyModule.Consents(),
+			func(r *http.Request) (familleapplication.Actor, bool) {
+				principal, ok := identitehttp.PrincipalFromContext(r.Context())
+				if !ok {
+					return familleapplication.Actor{}, false
+				}
+				roles := principal.Roles()
+				roleNames := make([]string, 0, len(roles))
+				for _, role := range roles {
+					roleNames = append(roleNames, role.String())
+				}
+				return familleapplication.Actor{
+					UserID: principal.UserID().String(),
+					Roles:  roleNames,
+				}, true
+			},
+			dependances.Journal,
+		)
+	if err != nil {
+		return nil, fmt.Errorf("composer les handlers de consentement parental: %w", err)
+	}
+	consentRateLimiter, err := identitehttp.NewTeacherAccountRateLimiter(
+		10,
+		15*time.Minute,
+		dependances.TrustProxyHeaders,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("composer la limitation des références parentales: %w", err)
+	}
+	reminderSync, err := identiteapplication.NewReminderSync(repository)
+	if err != nil {
+		return nil, fmt.Errorf("composer la synchronisation des rappels: %w", err)
+	}
+	pushReminderSyncHandler, err := identitehttp.NewReminderSyncPushHandler(
+		reminderSync,
+		dependances.Journal,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("composer l'envoi des rappels hors ligne: %w", err)
+	}
+	pullReminderSyncHandler, err := identitehttp.NewReminderSyncPullHandler(
+		reminderSync,
+		dependances.Journal,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("composer la récupération des rappels synchronisés: %w", err)
 	}
 	teacherDashboard, err := identiteapplication.NewGetTeacherDashboard(repository)
 	if err != nil {
@@ -660,6 +724,14 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 			http.HandlerFunc(teacherCodeLoginHandler),
 		).ServeHTTP,
 	)
+	handler.Post(
+		"/api/v1/sync/push",
+		requireSession(http.HandlerFunc(pushReminderSyncHandler)).ServeHTTP,
+	)
+	handler.Get(
+		"/api/v1/sync/pull",
+		requireSession(http.HandlerFunc(pullReminderSyncHandler)).ServeHTTP,
+	)
 	handler.Get(
 		"/api/v1/teachers/dashboard",
 		requireSession(http.HandlerFunc(teacherDashboardHandler)).ServeHTTP,
@@ -693,6 +765,28 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	handler.Get(
 		"/api/v1/students/me/courses",
 		requireSession(http.HandlerFunc(listStudentCoursesHandler)).ServeHTTP,
+	)
+	handler.Get(
+		"/api/v1/students/me/parental-consent",
+		requireSession(consentStatusHandler).ServeHTTP,
+	)
+	handler.Post(
+		"/api/v1/students/me/parental-consent",
+		consentRateLimiter.MiddlewareWithErrorCode(
+			requireSession(createConsentHandler),
+			"consent_rate_limited",
+		).ServeHTTP,
+	)
+	handler.Get(
+		"/api/v1/parental-consents/{reference}",
+		consentRateLimiter.MiddlewareWithErrorCode(publicConsentHandler, "consent_rate_limited").ServeHTTP,
+	)
+	handler.Post(
+		"/api/v1/parental-consents/{reference}/decision",
+		consentRateLimiter.MiddlewareWithErrorCode(
+			requireSession(decideConsentHandler),
+			"consent_rate_limited",
+		).ServeHTTP,
 	)
 	handler.Get(
 		"/api/v1/students/me/notebook",

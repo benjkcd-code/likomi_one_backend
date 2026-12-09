@@ -24,7 +24,7 @@ type adminRegistrationCodeGenerator interface {
 }
 
 type adminLoginCodeGenerator interface {
-	Execute(context.Context, string, string, int) (application.AdminGeneratedCode, error)
+	Execute(context.Context, string, string) (application.AdminGeneratedCode, error)
 }
 
 type adminSchoolResponse struct {
@@ -51,7 +51,7 @@ type adminTeachersResponse struct {
 
 type adminCodeResponse struct {
 	Code      string                `json:"code"`
-	ExpiresAt time.Time             `json:"expires_at"`
+	ExpiresAt *time.Time            `json:"expires_at,omitempty"`
 	School    *adminSchoolResponse  `json:"school,omitempty"`
 	Teacher   *adminTeacherResponse `json:"teacher,omitempty"`
 }
@@ -62,9 +62,8 @@ type adminRegistrationCodeRequest struct {
 }
 
 type adminLoginCodeRequest struct {
-	Contact      string `json:"contact"`
-	UserID       string `json:"user_id"`
-	ValidForDays int    `json:"valid_for_days"`
+	Contact string `json:"contact"`
+	UserID  string `json:"user_id"`
 }
 
 // NewAdminSchoolsHandler liste les établissements pour l'interface admin.
@@ -176,7 +175,6 @@ func NewAdminTeacherLoginCodeHandler(
 			r.Context(),
 			request.Contact,
 			request.UserID,
-			request.ValidForDays,
 		)
 		if !writeAdminCodeResult(w, logger, err, generated, "génération du code de reconnexion") {
 			return
@@ -223,8 +221,11 @@ func adminJSONContent(w stdhttp.ResponseWriter, r *stdhttp.Request) bool {
 
 func adminCodeResponseFrom(generated application.AdminGeneratedCode) adminCodeResponse {
 	response := adminCodeResponse{
-		Code:      generated.Code,
-		ExpiresAt: generated.ExpiresAt,
+		Code: generated.Code,
+	}
+	if !generated.ExpiresAt.IsZero() {
+		expiresAt := generated.ExpiresAt
+		response.ExpiresAt = &expiresAt
 	}
 	if generated.School != nil {
 		response.School = &adminSchoolResponse{

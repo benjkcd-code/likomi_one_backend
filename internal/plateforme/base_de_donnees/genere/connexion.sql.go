@@ -28,12 +28,9 @@ func (q *Queries) ConsumeLoginCode(ctx context.Context, codeID pgtype.UUID) (int
 }
 
 const consumeTeacherLoginCode = `-- name: ConsumeTeacherLoginCode :one
-UPDATE teacher_login_codes
-SET consumed_at = now()
+SELECT user_id
+FROM teacher_login_codes
 WHERE teacher_login_codes.code_hash = $1
-  AND teacher_login_codes.consumed_at IS NULL
-  AND teacher_login_codes.expires_at > now()
-RETURNING user_id
 `
 
 func (q *Queries) ConsumeTeacherLoginCode(ctx context.Context, codeHash string) (pgtype.UUID, error) {
@@ -99,22 +96,23 @@ func (q *Queries) CreateLoginSession(ctx context.Context, arg CreateLoginSession
 }
 
 const createTeacherLoginCode = `-- name: CreateTeacherLoginCode :exec
-INSERT INTO teacher_login_codes (user_id, code_hash, expires_at)
+INSERT INTO teacher_login_codes (user_id, code_hash)
 VALUES (
     $1,
-    $2,
-    $3
+    $2
 )
+ON CONFLICT (user_id) DO UPDATE
+SET code_hash = EXCLUDED.code_hash,
+    created_at = now()
 `
 
 type CreateTeacherLoginCodeParams struct {
-	UserID    pgtype.UUID
-	CodeHash  string
-	ExpiresAt pgtype.Timestamptz
+	UserID   pgtype.UUID
+	CodeHash string
 }
 
 func (q *Queries) CreateTeacherLoginCode(ctx context.Context, arg CreateTeacherLoginCodeParams) error {
-	_, err := q.db.Exec(ctx, createTeacherLoginCode, arg.UserID, arg.CodeHash, arg.ExpiresAt)
+	_, err := q.db.Exec(ctx, createTeacherLoginCode, arg.UserID, arg.CodeHash)
 	return err
 }
 

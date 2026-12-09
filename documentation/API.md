@@ -32,6 +32,17 @@ L'API utilise REST/JSON et le préfixe versionné `/api/v1`. La spécification s
 - `GET /api/v1/students/me/notebook` exige une session et le rôle `student`. Il renvoie `today`, le nom de la classe la plus récemment rejointe, ses matières (`subject`, `teacher`) et l'accès (`full` ou `awaiting_teacher`). Sans classe, `class_name` est vide et `subjects` est vide. Les cours publiés et l'emploi du temps détaillé sont lus par leurs endpoints dédiés.
 - `GET /api/v1/students/me/schedule` exige une session et le rôle `student`. Il renvoie les créneaux récurrents des matières des classes où l'élève est activement rattaché (`class_id`, `class_name`, `subject`, `teacher`, `weekday` ISO 1=lundi à 7=dimanche, `time`, `room`). `time` doit être une plage valide, par exemple `8h – 10h`; l'API la vérifie lors de l'enregistrement du syllabus. L'application filtre les créneaux pour afficher ceux d'aujourd'hui, même si aucun cours n'a encore été publié.
 
+## Consentement parental par QR Code
+
+- `GET /api/v1/students/me/parental-consent` exige une session et le rôle `student`. Le statut (`no_guardian`, `not_requested`, `pending`, `approved`, `rejected`, `expired` ou `not_my_child`) est calculé depuis PostgreSQL. `not_requested` signifie qu'un lien tuteur vérifié existe sans demande active; ignorer l'écran Flutter n'appelle aucune route et ne change aucun état.
+- `POST /api/v1/students/me/parental-consent` crée une demande ou renouvelle sa référence. La réponse `201` contient `request_id`, `reference` (secret opaque de 256 bits), `status` et `expires_at` (24 heures). Seule l'empreinte SHA-256 est stockée. Une référence renouvelée invalide l'ancienne; le client ne doit jamais journaliser ou analyser la référence. Un consentement déjà accepté répond `409`.
+- Le client construit le lien de la page web parentale à partir de la référence et encode ce lien dans le QR Code. Le QR ne contient aucune donnée personnelle. L'API ne fournit pas le frontend parent ni son URL de déploiement.
+- `GET /api/v1/parental-consents/{reference}` affiche les informations minimales de l'élève et du consentement; une référence expirée répond `410 consent_expired`. Cette référence temporaire ne sert qu'à consulter la demande; scanner le QR ne déclenche jamais une décision.
+- `POST /api/v1/parental-consents/{reference}/decision` accepte `{"decision":"accepted"}` ou `{"decision":"refused"}`. Il exige une session Bearer de rôle `parent` **et** un lien parent-enfant indépendant avec `verified_at` et `verification_method` renseignés. Les décisions sont persistées dans `parental_consent_decisions`; une répétition identique est idempotente et une décision contraire répond `409`.
+- Les créations/lectures publiques/décisions sont limitées à 10 appels par adresse cliente sur 15 minutes et renvoient `429 consent_rate_limited` avec `Retry-After`. Le limiteur est en mémoire par instance; un déploiement multi-instance doit prévoir une limitation partagée. Les références ont 256 bits d'entropie et ne sont jamais journalisées par ces handlers.
+- Le schéma actuel ne définit pas qui vérifie ni comment les liens parent-enfant sont établis; aucun compte parent ni mécanisme de validation administrative n'est créé par cette API. Les liens non vérifiés échouent de manière fermée (`403 verified_parent_link_required`). La procédure de vérification doit remplir les deux champs avant de rendre les décisions utilisables.
+- Le consentement implémenté représente l'autorisation parentale générale de l'application. Aucun catalogue produit de permissions ni liste de routes/fonctionnalités soumises au consentement n'existe dans le dépôt; la protection de chaque fonctionnalité devra être branchée sur une politique explicite avant d'être annoncée comme active.
+
 ## Agenda élève
 
 - `GET /api/v1/students/me/agenda?week=YYYY-Www` exige le rôle `student` et renvoie le planning du lundi au dimanche, les devoirs et les contrôles de la semaine ISO demandée. `GET /api/v1/students/me/agenda?from=<RFC3339>&to=<RFC3339>` reste disponible pour lire les `events` et `homework` d'une période croissante de 31 jours maximum (`from` inclusif, `to` exclusif). Dans les deux formats, seules les classes où l'élève est activement rattaché sont consultées.
@@ -132,10 +143,10 @@ Il n'y a pas de mot de passe : on se connecte avec un code à 6 chiffres envoyé
 
 Un professeur **ne reçoit pas de SMS**. L'administrateur lui remet un code à 8 caractères, comme le code d'inscription, et le professeur l'entre dans l'app.
 
-- Génération, côté serveur : `go run ./cmd/teacher-login-code -contact 057084427` (ou `-user-id <UUID>`). `DATABASE_URL` est lu dans l'environnement, ou dans `.env`. La durée par défaut est de 30 jours (`-valid-for`).
+- Génération, côté serveur : `go run ./cmd/teacher-login-code -contact 057084427` (ou `-user-id <UUID>`). `DATABASE_URL` est lu dans l'environnement, ou dans `.env`. Le code est permanent et réutilisable jusqu'à sa prochaine régénération.
 - Le code est stocké sous forme d'empreinte SHA-256 (`teacher_login_codes`) et **n'est affiché qu'une fois**, dans la console de l'administrateur.
 - `POST /api/v1/sessions/teacher` avec `{"code":"EW9S-N2CD"}`. Réponse `201` identique à `POST /sessions` : jeton de 7 jours, profil du professeur et son établissement.
-- Le code est à **usage unique** : une seconde tentative renvoie `401 invalid_code`, comme un code inconnu.
+- Le code permanent est réutilisable : chaque connexion valide ouvre une nouvelle session Bearer. La régénération remplace l'ancien code du professeur.
 - Un compte sans rôle `teacher` est refusé par `403 teacher_role_required`.
 - Limite : 10 tentatives par adresse cliente sur 15 minutes.
 
@@ -157,7 +168,7 @@ Routes montées **uniquement** lorsque `APP_ENV=development` : elles n'ont aucun
 - `GET /api/v1/admin/schools` renvoie `{"schools":[{"id","name"}]}` pour alimenter la liste des établissements.
 - `GET /api/v1/admin/teachers` renvoie `{"teachers":[{"id","first_name","last_name","phone","email","created_at"}]}` : comptes ayant le rôle `teacher`, triés par nom.
 - `POST /api/v1/admin/teacher-codes` avec `{"school_id":"<UUID>","valid_for_days":90}` crée un code d'inscription pour l'établissement. `valid_for_days` est facultatif (90 par défaut, 1 à 365). Réponse `201 {"code","expires_at","school":{"id","name"}}`.
-- `POST /api/v1/admin/teacher-login-codes` avec `{"contact":"+242…","valid_for_days":30}` ou `{"user_id":"<UUID>","valid_for_days":30}` crée un code de reconnexion pour un professeur existant. Le contact accepte un numéro à 9 chiffres, un numéro `242…` ou un e-mail. `valid_for_days` est facultatif (30 par défaut, 1 à 365). Réponse `201 {"code","expires_at","teacher":{"id","first_name","last_name","phone","email"}}`.
+- `POST /api/v1/admin/teacher-login-codes` avec `{"contact":"+242…"}` ou `{"user_id":"<UUID>"}` crée ou remplace le code permanent de reconnexion d'un professeur existant. Le contact accepte un numéro à 9 chiffres, un numéro `242…` ou un e-mail. Le code est réutilisable sans expiration jusqu'à sa prochaine régénération. Réponse `201 {"code","teacher":{"id","first_name","last_name","phone","email"}}`.
 - Le code en clair n'est renvoyé qu'une fois ; seule son empreinte SHA-256 est stockée. Erreurs : `400 invalid_request`, `404 school_not_found`, `404 teacher_not_found`, `422 teacher_role_required`, `500 admin_unavailable`.
 
 ## Conventions à suivre pour les futures routes

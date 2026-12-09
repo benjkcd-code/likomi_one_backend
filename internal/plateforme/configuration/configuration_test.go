@@ -1,6 +1,7 @@
 package configuration
 
 import (
+	"os"
 	"testing"
 	"time"
 )
@@ -67,6 +68,31 @@ func TestChargerValeursParDefaut(t *testing.T) {
 		t.Fatal("les en-têtes proxy ne doivent pas être approuvés par défaut")
 	}
 
+}
+
+func TestChargerSansAPPENVChoisitUnEnvironnementSecurise(t *testing.T) {
+	setESMSConfigurationDefaults(t)
+	previous, existed := os.LookupEnv("APP_ENV")
+	if err := os.Unsetenv("APP_ENV"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if existed {
+			_ = os.Setenv("APP_ENV", previous)
+		} else {
+			_ = os.Unsetenv("APP_ENV")
+		}
+	})
+	t.Setenv("ESMS_TOKEN", "")
+	t.Setenv("OTP_HASH_SECRET", "")
+
+	cfg, err := Charger()
+	if err != nil {
+		t.Fatalf("Charger() erreur inattendue: %v", err)
+	}
+	if cfg.Environment != "production" {
+		t.Fatalf("environnement par défaut non sécurisé: %q", cfg.Environment)
+	}
 }
 
 func TestChargerRejetteLesBucketsIdentiques(t *testing.T) {

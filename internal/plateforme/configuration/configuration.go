@@ -76,7 +76,9 @@ func Charger() (Configuration, error) {
 	}
 
 	cfg := Configuration{
-		Environment:             stringEnv("APP_ENV", "development"),
+		// Fail closed: an omitted APP_ENV must never enable development-only
+		// unauthenticated administration routes.
+		Environment:             stringEnv("APP_ENV", "production"),
 		AppName:                 stringEnv("APP_NAME", "likomi-one-backend"),
 		CORSAllowedOrigins:      splitListEnv("CORS_ALLOWED_ORIGINS"),
 		TrustProxyHeaders:       trustProxyHeaders,

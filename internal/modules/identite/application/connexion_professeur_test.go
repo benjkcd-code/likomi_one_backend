@@ -82,15 +82,19 @@ func TestTeacherLoginRefuseUnCompteSansRoleProfesseur(t *testing.T) {
 	}
 }
 
-func TestTeacherLoginConsommeUnCodeValideUneSeuleFois(t *testing.T) {
-	// Le repository renvoie un utilisateur, mais le code a déjà été consommé.
+func TestTeacherLoginAccepteUnCodePermanentPlusieursFois(t *testing.T) {
 	repository := &loginRepositoryStub{
-		teacherCodeErr: ErrLoginCodeNotFound,
-		user:           LoginUser{Roles: []string{domaine.RoleTeacher.String()}},
+		teacherUserID: "a1b2c3d4-e5f6-4711-8910-111213141516",
+		user: LoginUser{
+			ID:    "a1b2c3d4-e5f6-4711-8910-111213141516",
+			Roles: []string{domaine.RoleTeacher.String()},
+		},
 	}
 	service, _ := teacherLoginFixture(t, repository)
 
-	if _, err := service.Execute(context.Background(), "EW9S-N2CD"); !errors.Is(err, ErrLoginCodeNotFound) {
-		t.Fatalf("second usage accepté: %v", err)
+	for attempt := 0; attempt < 2; attempt++ {
+		if _, err := service.Execute(context.Background(), "EW9S-N2CD"); err != nil {
+			t.Fatalf("usage permanent %d refusé: %v", attempt+1, err)
+		}
 	}
 }

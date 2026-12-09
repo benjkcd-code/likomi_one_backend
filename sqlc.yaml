@@ -2,7 +2,9 @@ version: "2"
 sql:
   - engine: "postgresql"
     schema: "bd/database/schema.sql"
-    queries: "bd/requetes/identite"
+    queries:
+      - "bd/requetes/identite"
+      - "bd/requetes/famille"
     gen:
       go:
         package: "genere"

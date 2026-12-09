@@ -116,6 +116,43 @@ func TestNouveauRouteurAPIExposeLaSanteSMSSansSecret(t *testing.T) {
 	}
 }
 
+func TestNouveauRouteurAPIMonteAdministrationUniquementEnDeveloppement(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		environment string
+		wantStatus  int
+	}{
+		{name: "production", environment: "production", wantStatus: http.StatusNotFound},
+		{name: "environment absent", environment: "", wantStatus: http.StatusNotFound},
+		{name: "development", environment: "development", wantStatus: http.StatusOK},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			pool, err := pgxpool.New(t.Context(), "postgres://unused:unused@127.0.0.1:1/unused")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+
+			handler, err := NouveauRouteurAPI(Dependances{
+				BaseDeDonnees:         pool,
+				Journal:               slog.Default(),
+				DelaiVerificationBase: time.Second,
+				Environnement:         test.environment,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/admin", nil))
+			if response.Code != test.wantStatus {
+				t.Fatalf("/admin en environnement %q: statut=%d, attendu=%d",
+					test.environment, response.Code, test.wantStatus)
+			}
+		})
+	}
+}
+
 func TestNouveauRouteurAPIProtegeLeTableauDeBordProfesseur(t *testing.T) {
 	pool, err := pgxpool.New(t.Context(), "postgres://unused:unused@127.0.0.1:1/unused")
 	if err != nil {

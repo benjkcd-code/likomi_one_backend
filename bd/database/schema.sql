@@ -376,27 +376,54 @@ CREATE TABLE parental_consents (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     child_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     parent_user_id uuid REFERENCES users(id) ON DELETE SET NULL,
-    parent_contact text NOT NULL,
+    parent_contact text,
     relation text,
     status consent_status NOT NULL DEFAULT 'pending',
     invite_token_hash text UNIQUE,
     requested_at timestamptz NOT NULL DEFAULT now(),
     expires_at timestamptz,
     responded_at timestamptz,
-    reminder_sent_at timestamptz
+    reminder_sent_at timestamptz,
+    superseded_at timestamptz
 );
 
 CREATE INDEX parental_consents_child_idx
     ON parental_consents (child_user_id, status);
+
+CREATE INDEX parental_consents_child_current_idx
+    ON parental_consents (child_user_id, requested_at DESC)
+    WHERE superseded_at IS NULL;
 
 CREATE TABLE parent_child_links (
     parent_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     child_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     relation text,
     consent_id uuid REFERENCES parental_consents(id) ON DELETE SET NULL,
+    verified_at timestamptz,
+    verification_method text,
     linked_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (parent_user_id, child_user_id),
-    CHECK (parent_user_id <> child_user_id)
+    CHECK (parent_user_id <> child_user_id),
+    CHECK (
+        (verified_at IS NULL AND verification_method IS NULL)
+        OR (
+            verified_at IS NOT NULL
+            AND verification_method IS NOT NULL
+            AND char_length(btrim(verification_method)) BETWEEN 1 AND 100
+        )
+    )
+);
+
+CREATE INDEX parent_child_links_child_verified_idx
+    ON parent_child_links (child_user_id, parent_user_id)
+    WHERE verified_at IS NOT NULL;
+
+CREATE TABLE parental_consent_decisions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    consent_id uuid NOT NULL UNIQUE REFERENCES parental_consents(id) ON DELETE CASCADE,
+    parent_user_id uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    decision text NOT NULL CHECK (decision IN ('accepted', 'refused')),
+    decided_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE files (
@@ -761,10 +788,8 @@ CREATE INDEX login_codes_user_idx
 
 CREATE TABLE teacher_login_codes (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     code_hash text NOT NULL UNIQUE,
-    expires_at timestamptz NOT NULL,
-    consumed_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT teacher_login_codes_hash_check
         CHECK (code_hash ~ '^[0-9a-f]{64}$')

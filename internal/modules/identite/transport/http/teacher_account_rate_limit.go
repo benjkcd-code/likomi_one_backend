@@ -45,6 +45,10 @@ func NewTeacherAccountRateLimiter(limit int, window time.Duration, trustForwarde
 }
 
 func (l *TeacherAccountRateLimiter) Middleware(next stdhttp.Handler) stdhttp.Handler {
+	return l.MiddlewareWithErrorCode(next, "teacher_registration_rate_limited")
+}
+
+func (l *TeacherAccountRateLimiter) MiddlewareWithErrorCode(next stdhttp.Handler, errorCode string) stdhttp.Handler {
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		if allowed, retryAfter := l.allow(requestClientAddress(r, l.trustForwardedFor)); !allowed {
 			seconds := int(math.Ceil(retryAfter.Seconds()))
@@ -52,7 +56,7 @@ func (l *TeacherAccountRateLimiter) Middleware(next stdhttp.Handler) stdhttp.Han
 				seconds = 1
 			}
 			w.Header().Set("Retry-After", strconv.Itoa(seconds))
-			writeAccountError(w, stdhttp.StatusTooManyRequests, "teacher_registration_rate_limited")
+			writeAccountError(w, stdhttp.StatusTooManyRequests, errorCode)
 			return
 		}
 		next.ServeHTTP(w, r)

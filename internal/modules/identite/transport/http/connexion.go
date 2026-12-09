@@ -139,7 +139,7 @@ func writeLoginResponse(w stdhttp.ResponseWriter, result application.LoginResult
 	writeTeacherJSON(w, stdhttp.StatusCreated, response)
 }
 
-// NewTeacherCodeLoginHandler ouvre une session avec le code de reconnexion
+// NewTeacherCodeLoginHandler ouvre une session avec le code permanent
 // remis par l'administrateur. Aucun SMS n'est envoyé.
 func NewTeacherCodeLoginHandler(
 	service teacherCodeVerifier,

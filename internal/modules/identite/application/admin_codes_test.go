@@ -53,23 +53,20 @@ func (s *adminRegistrationWriterStub) CreateTeacherRegistrationCode(
 }
 
 type adminLoginWriterStub struct {
-	userID    string
-	hash      string
-	expiresAt time.Time
-	calls     int
-	err       error
+	userID string
+	hash   string
+	calls  int
+	err    error
 }
 
 func (s *adminLoginWriterStub) CreateTeacherLoginCode(
 	_ context.Context,
 	userID string,
 	hash string,
-	expiresAt time.Time,
 ) error {
 	s.calls++
 	s.userID = userID
 	s.hash = hash
-	s.expiresAt = expiresAt
 	return s.err
 }
 
@@ -166,7 +163,7 @@ func TestGenerateTeacherLoginCodeNormaliseLeContact(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	generated, err := service.Execute(context.Background(), "057 084 427", "", 0)
+	generated, err := service.Execute(context.Background(), "057 084 427", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,10 +177,6 @@ func TestGenerateTeacherLoginCodeNormaliseLeContact(t *testing.T) {
 	if generated.Teacher == nil || generated.Teacher.LastName != "MALONGA" {
 		t.Fatalf("professeur attendu dans la réponse: %+v", generated.Teacher)
 	}
-	attendu := adminFixedClock().now.Add(defaultLoginCodeDays * 24 * time.Hour)
-	if !generated.ExpiresAt.Equal(attendu) {
-		t.Fatalf("expiration attendue %s, reçue %s", attendu, generated.ExpiresAt)
-	}
 }
 
 func TestGenerateTeacherLoginCodeRefuseNonProfesseur(t *testing.T) {
@@ -195,7 +188,7 @@ func TestGenerateTeacherLoginCodeRefuseNonProfesseur(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Execute(context.Background(), "057084427", "", 30); !errors.Is(err, ErrAdminTeacherRoleRequired) {
+	if _, err := service.Execute(context.Background(), "057084427", ""); !errors.Is(err, ErrAdminTeacherRoleRequired) {
 		t.Fatalf("erreur attendue ErrAdminTeacherRoleRequired, reçue %v", err)
 	}
 }
@@ -206,7 +199,7 @@ func TestGenerateTeacherLoginCodeContactIntrouvable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Execute(context.Background(), "057084427", "", 30); !errors.Is(err, ErrAdminTeacherNotFound) {
+	if _, err := service.Execute(context.Background(), "057084427", ""); !errors.Is(err, ErrAdminTeacherNotFound) {
 		t.Fatalf("erreur attendue ErrAdminTeacherNotFound, reçue %v", err)
 	}
 }

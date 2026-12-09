@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -14,9 +13,8 @@ import (
 	"github.com/amarie/likomi-one-backend/internal/plateforme/base_de_donnees/genere"
 )
 
-// ConsumeTeacherLoginCode consomme un code de reconnexion remis par l'admin.
-// Il renvoie l'identifiant du professeur, ou ErrLoginCodeNotFound si le code
-// est inconnu, déjà utilisé ou expiré.
+// ConsumeTeacherLoginCode retrouve le professeur associé à un code permanent.
+// Il renvoie ErrLoginCodeNotFound si le code est inconnu.
 func (r *Repository) ConsumeTeacherLoginCode(
 	ctx context.Context,
 	codeHash string,
@@ -79,16 +77,14 @@ func (r *Repository) CreateTeacherLoginCode(
 	ctx context.Context,
 	userID string,
 	codeHash string,
-	expiresAt time.Time,
 ) error {
 	id, err := uuidValue(userID)
 	if err != nil {
 		return err
 	}
 	err = r.queries.CreateTeacherLoginCode(ctx, genere.CreateTeacherLoginCodeParams{
-		UserID:    id,
-		CodeHash:  codeHash,
-		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		UserID:   id,
+		CodeHash: codeHash,
 	})
 	if err != nil {
 		return fmt.Errorf("enregistrer le code de reconnexion: %w", err)

@@ -52,18 +52,15 @@ type adminLoginGeneratorStub struct {
 	err       error
 	contact   string
 	userID    string
-	days      int
 }
 
 func (s *adminLoginGeneratorStub) Execute(
 	_ context.Context,
 	contact string,
 	userID string,
-	days int,
 ) (application.AdminGeneratedCode, error) {
 	s.contact = contact
 	s.userID = userID
-	s.days = days
 	return s.generated, s.err
 }
 
@@ -178,9 +175,8 @@ func TestAdminTeacherRegistrationCodeHandlerErreurs(t *testing.T) {
 
 func TestAdminTeacherLoginCodeHandler(t *testing.T) {
 	service := &adminLoginGeneratorStub{generated: application.AdminGeneratedCode{
-		Code:      "EFGH-JKLM",
-		ExpiresAt: time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC),
-		Teacher:   &application.AdminTeacher{ID: "2e92646b-971f-4fc8-ac13-ab081f681634", FirstName: "Ada", LastName: "Lovelace"},
+		Code:    "EFGH-JKLM",
+		Teacher: &application.AdminTeacher{ID: "2e92646b-971f-4fc8-ac13-ab081f681634", FirstName: "Ada", LastName: "Lovelace"},
 	}}
 	handler, err := NewAdminTeacherLoginCodeHandler(service, adminTestLogger())
 	if err != nil {
@@ -188,7 +184,7 @@ func TestAdminTeacherLoginCodeHandler(t *testing.T) {
 	}
 
 	request := httptest.NewRequest("POST", "/api/v1/admin/teacher-login-codes", strings.NewReader(
-		`{"contact":"057084427","valid_for_days":30}`,
+		`{"contact":"057084427"}`,
 	))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
@@ -200,7 +196,7 @@ func TestAdminTeacherLoginCodeHandler(t *testing.T) {
 	if !strings.Contains(response.Body.String(), `"code":"EFGH-JKLM"`) {
 		t.Fatalf("corps inattendu: %s", response.Body.String())
 	}
-	if service.contact != "057084427" || service.days != 30 {
+	if service.contact != "057084427" {
 		t.Fatalf("entrée inattendue: %+v", service)
 	}
 }

@@ -49,7 +49,7 @@ go install github.com/pressly/goose/v3/cmd/goose@v3.30.0
 go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
 ```
 
-Puis `make migrate-up` et `make sqlc` après configuration de `DATABASE_URL`. Les migrations métier sont découpées en sept fichiers Goose dans `bd/migrations/` (`001_foundation_users.sql` à `007_personal_tools.sql`). Le schéma métier existant dans `../likomi-one-main/database/schema.sql` reste la source de référence; les migrations ne font que reproduire ce schéma dans un ordre de dépendance vérifié et sans ajouter de tables métier.
+Puis `make migrate-up` et `make sqlc` après configuration de `DATABASE_URL`. Le schéma initial est découpé en sept migrations Goose (`001_foundation_users.sql` à `007_personal_tools.sql`); les évolutions ultérieures sont ajoutées comme migrations versionnées dans `bd/migrations/`. La migration `00034_parental_consent_qr.sql` met en place les références QR et l'historique des décisions parentales. `bd/database/schema.sql` sert de schéma sqlc et doit rester cohérent avec les migrations applicables.
 
 Pour une base distante Supabase, suivre `documentation/DEPLOIEMENT.md` et partir de `.env.supabase.example`. Utiliser `deploiement/docker-compose.supabase.yml` pour lancer l'API/worker sans le PostgreSQL local, avec connexion directe (IPv6) ou session pooler (IPv4); ne jamais exposer l'URL PostgreSQL dans Flutter. Aucune migration distante n'est exécutée automatiquement.
 

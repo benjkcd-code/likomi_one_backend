@@ -119,6 +119,7 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateStudentAccount() erreur inattendue: %v", err)
 	}
+	verifyReminderSyncFoundation(t, ctx, repository, createdUserID)
 	otp := application.LoginCode{
 		UserID:    createdUserID.String(),
 		Contact:   *createdUser.Phone,
@@ -924,6 +925,104 @@ func testSessionAuthenticationAndHTTP(
 	finalAuthenticator := newIntegrationAuthenticator(t, finalRepository, now)
 	if _, err := finalAuthenticator.AuthenticateSession(ctx, persistentToken); !errors.Is(err, application.ErrUnauthenticated) {
 		t.Fatalf("session révoquée après une nouvelle reconnexion: erreur=%v", err)
+	}
+}
+
+func verifyReminderSyncFoundation(
+	t *testing.T,
+	ctx context.Context,
+	repository *Repository,
+	userID domaine.UserID,
+) {
+	t.Helper()
+
+	remindAt := time.Date(2026, 11, 26, 9, 30, 0, 0, time.UTC)
+	create := application.ReminderSyncOperation{
+		OperationID: "41111111-1111-4111-8111-111111111111",
+		ClientID:    "offline-sync-test-reminder",
+		Kind:        "upsert",
+		BaseVersion: 0,
+		Title:       "Test de synchronisation",
+		RemindAt:    remindAt,
+	}
+	results, cursor, err := repository.PushReminderOperations(ctx, userID.String(), []application.ReminderSyncOperation{create})
+	if err != nil || cursor != 1 || len(results) != 1 || results[0].Status != "applied" || results[0].Reminder == nil || results[0].Reminder.Version != 1 {
+		t.Fatalf("création synchronisée inattendue: résultats=%+v curseur=%d erreur=%v", results, cursor, err)
+	}
+
+	replayed, replayCursor, err := repository.PushReminderOperations(ctx, userID.String(), []application.ReminderSyncOperation{create})
+	if err != nil || replayCursor != cursor || len(replayed) != 1 || replayed[0].Reminder == nil || replayed[0].Reminder.ID != results[0].Reminder.ID {
+		t.Fatalf("rejeu idempotent inattendu: résultats=%+v curseur=%d erreur=%v", replayed, replayCursor, err)
+	}
+	var reminderCount int
+	userUUID, err := uuidValue(userID.String())
+	if err != nil {
+		t.Fatalf("convertir l'identifiant du compte de test: %v", err)
+	}
+	if err := repository.pool.QueryRow(ctx, `
+		SELECT count(*) FROM reminders WHERE user_id = $1 AND client_id = $2
+	`, userUUID, create.ClientID).Scan(&reminderCount); err != nil || reminderCount != 1 {
+		t.Fatalf("le rejeu ne doit pas dupliquer le rappel: nombre=%d erreur=%v", reminderCount, err)
+	}
+
+	reusedID := create
+	reusedID.Title = "Contenu différent avec le même identifiant"
+	if _, _, err := repository.PushReminderOperations(ctx, userID.String(), []application.ReminderSyncOperation{reusedID}); !errors.Is(err, application.ErrReminderSyncOperationIDReused) {
+		t.Fatalf("un identifiant réutilisé avec un autre contenu doit être refusé: %v", err)
+	}
+
+	stale := create
+	stale.OperationID = "42222222-2222-4222-8222-222222222222"
+	stale.BaseVersion = 0
+	stale.Title = "Modification locale en conflit"
+	conflicts, conflictCursor, err := repository.PushReminderOperations(ctx, userID.String(), []application.ReminderSyncOperation{stale})
+	if err != nil || conflictCursor != cursor || len(conflicts) != 1 || conflicts[0].Status != "conflict" || conflicts[0].Reminder == nil || conflicts[0].Reminder.Title != create.Title {
+		t.Fatalf("le conflit doit conserver la version serveur: résultats=%+v curseur=%d erreur=%v", conflicts, conflictCursor, err)
+	}
+
+	deletion := application.ReminderSyncOperation{
+		OperationID: "43333333-3333-4333-8333-333333333333",
+		ClientID:    create.ClientID,
+		Kind:        "delete",
+		BaseVersion: 1,
+	}
+	deleted, deleteCursor, err := repository.PushReminderOperations(ctx, userID.String(), []application.ReminderSyncOperation{deletion})
+	if err != nil || deleteCursor != 2 || len(deleted) != 1 || deleted[0].Status != "applied" || deleted[0].Reminder == nil || deleted[0].Reminder.DeletedAt == nil {
+		t.Fatalf("tombstone de suppression inattendu: résultats=%+v curseur=%d erreur=%v", deleted, deleteCursor, err)
+	}
+
+	firstPage, nextCursor, err := repository.PullReminderChanges(ctx, userID.String(), 0, 1)
+	if err != nil || len(firstPage) != 1 || firstPage[0].Cursor != 1 || nextCursor != 1 || firstPage[0].Operation != "upsert" {
+		t.Fatalf("première page du curseur incorrecte: changements=%+v curseur=%d erreur=%v", firstPage, nextCursor, err)
+	}
+	secondPage, nextCursor, err := repository.PullReminderChanges(ctx, userID.String(), nextCursor, 1)
+	if err != nil || len(secondPage) != 1 || secondPage[0].Cursor != 2 || nextCursor != 2 || secondPage[0].Operation != "delete" || secondPage[0].Reminder.DeletedAt == nil {
+		t.Fatalf("page contenant le tombstone incorrecte: changements=%+v curseur=%d erreur=%v", secondPage, nextCursor, err)
+	}
+
+	otherBirthDate := time.Date(2010, 6, 7, 0, 0, 0, 0, time.UTC)
+	otherTermsAcceptedAt := time.Now().UTC()
+	otherUserID, _, _, err := repository.CreateStudentAccount(
+		ctx,
+		domaine.User{
+			FirstName:       "Autre",
+			LastName:        "Compte",
+			Phone:           stringPointer("+242060000008"),
+			Gender:          stringPointer("female"),
+			BirthDate:       &otherBirthDate,
+			TermsAcceptedAt: &otherTermsAcceptedAt,
+		},
+		strings.Repeat("d", 64),
+		time.Now().UTC().Add(15*time.Minute),
+		strings.Repeat("e", 64),
+		time.Now().UTC().Add(7*24*time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("créer le second compte de test: %v", err)
+	}
+	otherChanges, otherCursor, err := repository.PullReminderChanges(ctx, otherUserID.String(), 0, 100)
+	if err != nil || len(otherChanges) != 0 || otherCursor != 0 {
+		t.Fatalf("le second compte ne doit voir aucun changement du premier: changements=%+v curseur=%d erreur=%v", otherChanges, otherCursor, err)
 	}
 }
 

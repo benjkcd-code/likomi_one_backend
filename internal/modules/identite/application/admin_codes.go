@@ -19,7 +19,6 @@ var (
 
 const (
 	defaultRegistrationCodeDays = 90
-	defaultLoginCodeDays        = 30
 	maxAdminCodeDays            = 365
 )
 
@@ -156,7 +155,11 @@ func (uc *GenerateTeacherRegistrationCode) Execute(
 	if err := uc.writer.CreateTeacherRegistrationCode(ctx, hash, schoolID, expires); err != nil {
 		return AdminGeneratedCode{}, err
 	}
-	return AdminGeneratedCode{Code: code, ExpiresAt: expires, School: &school}, nil
+	return AdminGeneratedCode{
+		Code:      code,
+		ExpiresAt: expires,
+		School:    &school,
+	}, nil
 }
 
 // GenerateTeacherLoginCode émet un code de reconnexion pour un professeur existant.
@@ -184,13 +187,7 @@ func (uc *GenerateTeacherLoginCode) Execute(
 	ctx context.Context,
 	contact string,
 	userID string,
-	validForDays int,
 ) (AdminGeneratedCode, error) {
-	duration, err := dureeCode(validForDays, defaultLoginCodeDays)
-	if err != nil {
-		return AdminGeneratedCode{}, err
-	}
-
 	user, err := uc.trouverProfesseur(ctx, contact, userID)
 	if err != nil {
 		return AdminGeneratedCode{}, err
@@ -200,13 +197,11 @@ func (uc *GenerateTeacherLoginCode) Execute(
 	if err != nil {
 		return AdminGeneratedCode{}, err
 	}
-	expires := uc.clock.Maintenant().UTC().Add(duration)
-	if err := uc.writer.CreateTeacherLoginCode(ctx, user.ID, hash, expires); err != nil {
+	if err := uc.writer.CreateTeacherLoginCode(ctx, user.ID, hash); err != nil {
 		return AdminGeneratedCode{}, err
 	}
 	return AdminGeneratedCode{
-		Code:      code,
-		ExpiresAt: expires,
+		Code: code,
 		Teacher: &AdminTeacher{
 			ID:        user.ID,
 			FirstName: user.FirstName,
