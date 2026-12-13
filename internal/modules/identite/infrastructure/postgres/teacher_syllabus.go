@@ -145,10 +145,18 @@ func (r *Repository) SaveClassSyllabus(
 		}
 		for partOrder, subtitle := range chapter.Subtitles {
 			_, completed := completedSubtitles[subtitle]
+			var completedOn any
+			if completed {
+				if date, exists := chapter.CompletedSubtitlesOn[subtitle]; exists {
+					completedOn = date
+				}
+			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO syllabus_parts (chapter_id, title, sort_order, is_completed)
-				VALUES ($1, $2, $3, $4)
-			`, chapterUUID, subtitle, partOrder, completed); err != nil {
+				INSERT INTO syllabus_parts (
+					chapter_id, title, sort_order, is_completed, completed_on
+				)
+				VALUES ($1, $2, $3, $4, $5)
+			`, chapterUUID, subtitle, partOrder, completed, completedOn); err != nil {
 				return fmt.Errorf("enregistrer un sous-titre du chapitre: %w", err)
 			}
 		}

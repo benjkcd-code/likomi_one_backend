@@ -945,6 +945,12 @@ paths:
                       note:
                         type: string
                         maxLength: 2000
+                      completed_subtitles_on:
+                        type: object
+                        description: Date de validation ISO de chaque sous-titre terminé.
+                        additionalProperties:
+                          type: string
+                          format: date
                       document_ids:
                         type: array
                         maxItems: 100
@@ -4228,6 +4234,12 @@ components:
           description: Libellé de page exact saisi dans le syllabus.
         note:
           type: string
+        completed_subtitles_on:
+          type: object
+          description: Date ISO de validation, indexée par le titre du sous-titre terminé.
+          additionalProperties:
+            type: string
+            format: date
         attachments:
           type: array
           items:

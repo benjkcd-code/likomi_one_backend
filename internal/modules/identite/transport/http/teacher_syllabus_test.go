@@ -53,7 +53,7 @@ func TestTeacherClassSyllabusSaveHTTPForwardsScheduleAndChapters(t *testing.T) {
 			{"day":"saturday","time":"9h – 10h","room":""},
 			{"day":"sunday","time":"10h – 11h","room":"A01"}
 		],
-		"chapters":[{"title":"Fonctions affines","page":"p. 10 – 20","note":"À revoir","subtitles":["1.1 Définition"],"completed_subtitles":["1.1 Définition"],"document_ids":["cc111111-1111-4111-8111-111111111111"],"weekday":"thursday","scheduled_on":"2026-11-26"}]
+		"chapters":[{"title":"Fonctions affines","page":"p. 10 – 20","note":"À revoir","subtitles":["1.1 Définition"],"completed_subtitles":["1.1 Définition"],"completed_subtitles_on":{"1.1 Définition":"2026-11-25"},"document_ids":["cc111111-1111-4111-8111-111111111111"],"weekday":"thursday","scheduled_on":"2026-11-26"}]
 	}`)
 	response := httptest.NewRecorder()
 	handler(response, request)
@@ -83,6 +83,7 @@ func TestTeacherClassSyllabusSaveHTTPForwardsScheduleAndChapters(t *testing.T) {
 		service.input.Chapters[0].Subtitles[0] != "1.1 Définition" ||
 		len(service.input.Chapters[0].CompletedSubtitles) != 1 ||
 		service.input.Chapters[0].CompletedSubtitles[0] != "1.1 Définition" ||
+		service.input.Chapters[0].CompletedSubtitlesOn["1.1 Définition"] != "2026-11-25" ||
 		len(service.input.Chapters[0].AttachmentIDs) != 1 ||
 		service.input.Chapters[0].AttachmentIDs[0] != "cc111111-1111-4111-8111-111111111111" ||
 		service.input.Chapters[0].Weekday == nil ||

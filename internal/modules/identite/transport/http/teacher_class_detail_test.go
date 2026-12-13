@@ -59,6 +59,9 @@ func TestTeacherClassDetailHTTPRendLeDetailComplet(t *testing.T) {
 					CompletedSubtitles: []string{
 						"1.1 Définition",
 					},
+					CompletedSubtitlesOn: map[string]time.Time{
+						"1.1 Définition": time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC),
+					},
 					ScheduledOn: &scheduledOn,
 					Attachments: []application.ClassChapterAttachment{
 						{ID: "document-id", Title: "Fiche", Kind: "exercice"},
@@ -122,6 +125,10 @@ func TestTeacherClassDetailHTTPRendLeDetailComplet(t *testing.T) {
 	completed := chapter["completed_subtitles"].([]any)
 	if len(completed) != 1 || completed[0] != "1.1 Définition" {
 		t.Fatalf("avancement du chapitre inattendu: %+v", completed)
+	}
+	completedOn := chapter["completed_subtitles_on"].(map[string]any)
+	if completedOn["1.1 Définition"] != "2026-11-25" {
+		t.Fatalf("date de validation inattendue: %+v", completedOn)
 	}
 	if chapter["scheduled_on"] != "2026-11-26" {
 		t.Fatalf("date prévue inattendue: %v", chapter["scheduled_on"])

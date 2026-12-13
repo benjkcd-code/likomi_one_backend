@@ -132,7 +132,8 @@ ORDER BY syllabus_chapters.class_subject_id, syllabus_chapters.sort_order;
 SELECT
     syllabus_parts.chapter_id,
     syllabus_parts.title,
-    syllabus_parts.is_completed
+    syllabus_parts.is_completed,
+    syllabus_parts.completed_on
 FROM syllabus_parts
 JOIN syllabus_chapters ON syllabus_chapters.id = syllabus_parts.chapter_id
 JOIN class_subjects ON class_subjects.id = syllabus_chapters.class_subject_id

@@ -12,17 +12,18 @@ import (
 
 // ClassChapterDetail décrit un chapitre du programme d'une matière.
 type ClassChapterDetail struct {
-	ID                 string
-	Title              string
-	FirstPage          *int
-	LastPage           *int
-	Page               string
-	Note               string
-	Subtitles          []string
-	CompletedSubtitles []string
-	Attachments        []ClassChapterAttachment
-	Weekday            *int16
-	ScheduledOn        *time.Time
+	ID                   string
+	Title                string
+	FirstPage            *int
+	LastPage             *int
+	Page                 string
+	Note                 string
+	Subtitles            []string
+	CompletedSubtitles   []string
+	CompletedSubtitlesOn map[string]time.Time
+	Attachments          []ClassChapterAttachment
+	Weekday              *int16
+	ScheduledOn          *time.Time
 }
 
 type ClassChapterAttachment struct {
@@ -122,17 +123,18 @@ type SubjectRecord struct {
 
 // ChapterRecord décrit un chapitre et la matière à laquelle il appartient.
 type ChapterRecord struct {
-	ID                 string
-	ClassSubjectID     string
-	Title              string
-	FirstPage          *int
-	LastPage           *int
-	Page               string
-	Note               string
-	Subtitles          []string
-	CompletedSubtitles []string
-	Weekday            *int16
-	ScheduledOn        *time.Time
+	ID                   string
+	ClassSubjectID       string
+	Title                string
+	FirstPage            *int
+	LastPage             *int
+	Page                 string
+	Note                 string
+	Subtitles            []string
+	CompletedSubtitles   []string
+	CompletedSubtitlesOn map[string]time.Time
+	Weekday              *int16
+	ScheduledOn          *time.Time
 }
 
 type ChapterAttachmentRecord struct {
@@ -295,9 +297,10 @@ func construitDetail(record ClassDetailRecord) TeacherClassDetail {
 					[]string(nil),
 					chapitre.CompletedSubtitles...,
 				),
-				Attachments: attachments,
-				Weekday:     chapitre.Weekday,
-				ScheduledOn: chapitre.ScheduledOn,
+				CompletedSubtitlesOn: chapitre.CompletedSubtitlesOn,
+				Attachments:          attachments,
+				Weekday:              chapitre.Weekday,
+				ScheduledOn:          chapitre.ScheduledOn,
 			},
 		)
 	}

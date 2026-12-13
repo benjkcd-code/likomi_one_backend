@@ -17,17 +17,18 @@ type teacherClassDetailReader interface {
 }
 
 type classChapterResponse struct {
-	ID                 string                       `json:"id"`
-	Title              string                       `json:"title"`
-	FirstPage          *int                         `json:"first_page"`
-	LastPage           *int                         `json:"last_page"`
-	Page               string                       `json:"page"`
-	Note               string                       `json:"note"`
-	Subtitles          []string                     `json:"subtitles"`
-	CompletedSubtitles []string                     `json:"completed_subtitles"`
-	Attachments        []classChapterAttachmentResp `json:"attachments"`
-	Weekday            *string                      `json:"weekday"`
-	ScheduledOn        *string                      `json:"scheduled_on"`
+	ID                   string                       `json:"id"`
+	Title                string                       `json:"title"`
+	FirstPage            *int                         `json:"first_page"`
+	LastPage             *int                         `json:"last_page"`
+	Page                 string                       `json:"page"`
+	Note                 string                       `json:"note"`
+	Subtitles            []string                     `json:"subtitles"`
+	CompletedSubtitles   []string                     `json:"completed_subtitles"`
+	CompletedSubtitlesOn map[string]string            `json:"completed_subtitles_on"`
+	Attachments          []classChapterAttachmentResp `json:"attachments"`
+	Weekday              *string                      `json:"weekday"`
+	ScheduledOn          *string                      `json:"scheduled_on"`
 }
 
 type classChapterAttachmentResp struct {
@@ -164,9 +165,13 @@ func teacherClassDetailResponseFrom(detail application.TeacherClassDetail) teach
 					[]string{},
 					chapitre.CompletedSubtitles...,
 				),
-				Attachments: make([]classChapterAttachmentResp, 0, len(chapitre.Attachments)),
-				Weekday:     chapterWeekday(chapitre.Weekday),
-				ScheduledOn: chapterScheduledOn(chapitre.ScheduledOn),
+				CompletedSubtitlesOn: make(map[string]string, len(chapitre.CompletedSubtitlesOn)),
+				Attachments:          make([]classChapterAttachmentResp, 0, len(chapitre.Attachments)),
+				Weekday:              chapterWeekday(chapitre.Weekday),
+				ScheduledOn:          chapterScheduledOn(chapitre.ScheduledOn),
+			}
+			for subtitle, completedOn := range chapitre.CompletedSubtitlesOn {
+				chapter.CompletedSubtitlesOn[subtitle] = completedOn.Format("2006-01-02")
 			}
 			for _, attachment := range chapitre.Attachments {
 				chapter.Attachments = append(chapter.Attachments, classChapterAttachmentResp{

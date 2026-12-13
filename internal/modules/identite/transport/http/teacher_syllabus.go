@@ -29,14 +29,15 @@ type syllabusSlotPayload struct {
 }
 
 type syllabusChapterPayload struct {
-	Title              string   `json:"title"`
-	Page               string   `json:"page"`
-	Note               string   `json:"note"`
-	Subtitles          []string `json:"subtitles"`
-	CompletedSubtitles []string `json:"completed_subtitles"`
-	DocumentIDs        []string `json:"document_ids"`
-	Weekday            *string  `json:"weekday"`
-	ScheduledOn        *string  `json:"scheduled_on"`
+	Title                string            `json:"title"`
+	Page                 string            `json:"page"`
+	Note                 string            `json:"note"`
+	Subtitles            []string          `json:"subtitles"`
+	CompletedSubtitles   []string          `json:"completed_subtitles"`
+	CompletedSubtitlesOn map[string]string `json:"completed_subtitles_on"`
+	DocumentIDs          []string          `json:"document_ids"`
+	Weekday              *string           `json:"weekday"`
+	ScheduledOn          *string           `json:"scheduled_on"`
 }
 
 type teacherClassSyllabusRequest struct {
@@ -87,14 +88,15 @@ func NewTeacherClassSyllabusSaveHandler(
 		}
 		for _, chapter := range request.Chapters {
 			input.Chapters = append(input.Chapters, application.SyllabusChapterInput{
-				Title:              chapter.Title,
-				Page:               chapter.Page,
-				Note:               chapter.Note,
-				Subtitles:          chapter.Subtitles,
-				CompletedSubtitles: chapter.CompletedSubtitles,
-				AttachmentIDs:      chapter.DocumentIDs,
-				Weekday:            chapter.Weekday,
-				ScheduledOn:        chapter.ScheduledOn,
+				Title:                chapter.Title,
+				Page:                 chapter.Page,
+				Note:                 chapter.Note,
+				Subtitles:            chapter.Subtitles,
+				CompletedSubtitles:   chapter.CompletedSubtitles,
+				CompletedSubtitlesOn: chapter.CompletedSubtitlesOn,
+				AttachmentIDs:        chapter.DocumentIDs,
+				Weekday:              chapter.Weekday,
+				ScheduledOn:          chapter.ScheduledOn,
 			})
 		}
 

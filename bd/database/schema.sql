@@ -196,6 +196,8 @@ CREATE TABLE syllabus_parts (
     title text NOT NULL,
     sort_order integer NOT NULL DEFAULT 0,
     is_completed boolean NOT NULL DEFAULT false,
+    completed_on date,
+    CHECK (completed_on IS NULL OR is_completed),
     UNIQUE (chapter_id, sort_order)
 );
 

@@ -856,6 +856,7 @@ type SyllabusPart struct {
 	Title       string
 	SortOrder   int32
 	IsCompleted bool
+	CompletedOn pgtype.Date
 }
 
 type TeacherClassDocumentSharingSetting struct {

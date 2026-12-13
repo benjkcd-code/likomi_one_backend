@@ -41,14 +41,15 @@ type ClassScheduleSlotInput struct {
 }
 
 type SyllabusChapterInput struct {
-	Title              string
-	Page               string
-	Note               string
-	Subtitles          []string
-	CompletedSubtitles []string
-	AttachmentIDs      []string
-	Weekday            *string
-	ScheduledOn        *string
+	Title                string
+	Page                 string
+	Note                 string
+	Subtitles            []string
+	CompletedSubtitles   []string
+	CompletedSubtitlesOn map[string]string
+	AttachmentIDs        []string
+	Weekday              *string
+	ScheduledOn          *string
 }
 
 type ClassScheduleSlot struct {
@@ -58,16 +59,17 @@ type ClassScheduleSlot struct {
 }
 
 type SyllabusChapter struct {
-	Title              string
-	Page               string
-	FirstPage          *int32
-	LastPage           *int32
-	Note               string
-	Subtitles          []string
-	CompletedSubtitles []string
-	AttachmentIDs      []string
-	Weekday            *int16
-	ScheduledOn        *time.Time
+	Title                string
+	Page                 string
+	FirstPage            *int32
+	LastPage             *int32
+	Note                 string
+	Subtitles            []string
+	CompletedSubtitles   []string
+	CompletedSubtitlesOn map[string]time.Time
+	AttachmentIDs        []string
+	Weekday              *int16
+	ScheduledOn          *time.Time
 }
 
 type NormalizedClassSyllabus struct {
@@ -201,6 +203,18 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 			}
 			completedSet[subtitle] = struct{}{}
 		}
+		completedSubtitlesOn := make(map[string]time.Time, len(chapter.CompletedSubtitlesOn))
+		for rawSubtitle, rawDate := range chapter.CompletedSubtitlesOn {
+			subtitle := strings.TrimSpace(rawSubtitle)
+			if _, completed := completedSet[subtitle]; !completed {
+				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+			}
+			completedOn, err := time.Parse("2006-01-02", strings.TrimSpace(rawDate))
+			if err != nil {
+				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+			}
+			completedSubtitlesOn[subtitle] = completedOn
+		}
 		completedSubtitles := make([]string, 0, len(completedSet))
 		for _, subtitle := range subtitles {
 			if _, completed := completedSet[subtitle]; completed {
@@ -251,16 +265,17 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 			scheduledOn = &parsed
 		}
 		chapters = append(chapters, SyllabusChapter{
-			Title:              title,
-			Page:               page,
-			FirstPage:          firstPage,
-			LastPage:           lastPage,
-			Note:               note,
-			Subtitles:          subtitles,
-			CompletedSubtitles: completedSubtitles,
-			AttachmentIDs:      attachmentIDs,
-			Weekday:            weekday,
-			ScheduledOn:        scheduledOn,
+			Title:                title,
+			Page:                 page,
+			FirstPage:            firstPage,
+			LastPage:             lastPage,
+			Note:                 note,
+			Subtitles:            subtitles,
+			CompletedSubtitles:   completedSubtitles,
+			CompletedSubtitlesOn: completedSubtitlesOn,
+			AttachmentIDs:        attachmentIDs,
+			Weekday:              weekday,
+			ScheduledOn:          scheduledOn,
 		})
 	}
 	return NormalizedClassSyllabus{Slots: slots, Chapters: chapters}, nil

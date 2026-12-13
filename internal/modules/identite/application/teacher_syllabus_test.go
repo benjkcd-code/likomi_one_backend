@@ -68,9 +68,12 @@ func TestSaveTeacherClassSyllabusNormalizesAndPersistsScheduleAndChapters(t *tes
 					Note:               " À revoir ",
 					Subtitles:          []string{" 1.1 Définition ", "1.2 Exemple"},
 					CompletedSubtitles: []string{"1.2 Exemple"},
-					AttachmentIDs:      []string{"CC111111-1111-4111-8111-111111111111"},
-					Weekday:            &thursday,
-					ScheduledOn:        &scheduledOn,
+					CompletedSubtitlesOn: map[string]string{
+						"1.2 Exemple": "2026-11-25",
+					},
+					AttachmentIDs: []string{"CC111111-1111-4111-8111-111111111111"},
+					Weekday:       &thursday,
+					ScheduledOn:   &scheduledOn,
 				},
 				{Title: "Équations"},
 			},
@@ -102,6 +105,9 @@ func TestSaveTeacherClassSyllabusNormalizesAndPersistsScheduleAndChapters(t *tes
 		writer.input.Chapters[0].Subtitles[0] != "1.1 Définition" ||
 		len(writer.input.Chapters[0].CompletedSubtitles) != 1 ||
 		writer.input.Chapters[0].CompletedSubtitles[0] != "1.2 Exemple" ||
+		!writer.input.Chapters[0].CompletedSubtitlesOn["1.2 Exemple"].Equal(
+			time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC),
+		) ||
 		writer.input.Chapters[0].Weekday == nil ||
 		*writer.input.Chapters[0].Weekday != 4 ||
 		writer.input.Chapters[0].ScheduledOn == nil ||
@@ -221,6 +227,27 @@ func TestSaveTeacherClassSyllabusRejectsInvalidInputBeforePersistence(t *testing
 					Title:              "Chapitre",
 					Subtitles:          []string{"Définition"},
 					CompletedSubtitles: []string{"Exercices"},
+				}},
+			},
+		},
+		{
+			name: "date de sous-titre terminé invalide",
+			input: ClassSyllabusInput{
+				Chapters: []SyllabusChapterInput{{
+					Title:                "Chapitre",
+					Subtitles:            []string{"Définition"},
+					CompletedSubtitles:   []string{"Définition"},
+					CompletedSubtitlesOn: map[string]string{"Définition": "25/11/2026"},
+				}},
+			},
+		},
+		{
+			name: "date pour un sous-titre non terminé",
+			input: ClassSyllabusInput{
+				Chapters: []SyllabusChapterInput{{
+					Title:                "Chapitre",
+					Subtitles:            []string{"Définition"},
+					CompletedSubtitlesOn: map[string]string{"Définition": "2026-11-25"},
 				}},
 			},
 		},

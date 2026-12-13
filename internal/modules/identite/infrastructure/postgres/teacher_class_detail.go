@@ -102,15 +102,16 @@ func (r *Repository) ReadTeacherClassDetail(
 			return application.ClassDetailRecord{}, fmt.Errorf("convertir la matière du chapitre: %w", err)
 		}
 		record.Chapters = append(record.Chapters, application.ChapterRecord{
-			ID:             id,
-			ClassSubjectID: subjectID,
-			Title:          chapitre.Title,
-			FirstPage:      pageOptionnelle(chapitre.FirstPage),
-			LastPage:       pageOptionnelle(chapitre.LastPage),
-			Page:           chapitre.PageLabel,
-			Note:           chapitre.Note,
-			Weekday:        weekdayOptionnel(chapitre.Weekday),
-			ScheduledOn:    dateOptionnelle(chapitre.ScheduledOn),
+			ID:                   id,
+			ClassSubjectID:       subjectID,
+			Title:                chapitre.Title,
+			FirstPage:            pageOptionnelle(chapitre.FirstPage),
+			LastPage:             pageOptionnelle(chapitre.LastPage),
+			Page:                 chapitre.PageLabel,
+			Note:                 chapitre.Note,
+			CompletedSubtitlesOn: map[string]time.Time{},
+			Weekday:              weekdayOptionnel(chapitre.Weekday),
+			ScheduledOn:          dateOptionnelle(chapitre.ScheduledOn),
 		})
 	}
 
@@ -137,6 +138,9 @@ func (r *Repository) ReadTeacherClassDetail(
 					record.Chapters[index].CompletedSubtitles,
 					part.Title,
 				)
+			}
+			if part.CompletedOn.Valid {
+				record.Chapters[index].CompletedSubtitlesOn[part.Title] = part.CompletedOn.Time
 			}
 		}
 	}

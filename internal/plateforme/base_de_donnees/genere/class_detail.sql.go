@@ -365,7 +365,8 @@ const listClassSyllabusParts = `-- name: ListClassSyllabusParts :many
 SELECT
     syllabus_parts.chapter_id,
     syllabus_parts.title,
-    syllabus_parts.is_completed
+    syllabus_parts.is_completed,
+    syllabus_parts.completed_on
 FROM syllabus_parts
 JOIN syllabus_chapters ON syllabus_chapters.id = syllabus_parts.chapter_id
 JOIN class_subjects ON class_subjects.id = syllabus_chapters.class_subject_id
@@ -379,6 +380,7 @@ type ListClassSyllabusPartsRow struct {
 	ChapterID   pgtype.UUID
 	Title       string
 	IsCompleted bool
+	CompletedOn pgtype.Date
 }
 
 func (q *Queries) ListClassSyllabusParts(ctx context.Context, classID pgtype.UUID) ([]ListClassSyllabusPartsRow, error) {
@@ -390,7 +392,12 @@ func (q *Queries) ListClassSyllabusParts(ctx context.Context, classID pgtype.UUI
 	items := []ListClassSyllabusPartsRow{}
 	for rows.Next() {
 		var i ListClassSyllabusPartsRow
-		if err := rows.Scan(&i.ChapterID, &i.Title, &i.IsCompleted); err != nil {
+		if err := rows.Scan(
+			&i.ChapterID,
+			&i.Title,
+			&i.IsCompleted,
+			&i.CompletedOn,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
