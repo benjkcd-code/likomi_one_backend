@@ -8,7 +8,7 @@ import (
 	"github.com/amarie/likomi-one-backend/internal/plateforme/base_de_donnees/genere"
 )
 
-func TestClassMembershipNeedsActivation(t *testing.T) {
+func TestClassMembershipNeedsRequest(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		status  genere.ClassMembershipStatus
@@ -37,9 +37,9 @@ func TestClassMembershipNeedsActivation(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got := classMembershipNeedsActivation(test.status, test.readErr)
+			got := classMembershipNeedsRequest(test.status, test.readErr)
 			if got != test.want {
-				t.Fatalf("classMembershipNeedsActivation() = %t, attendu %t", got, test.want)
+				t.Fatalf("classMembershipNeedsRequest() = %t, attendu %t", got, test.want)
 			}
 		})
 	}

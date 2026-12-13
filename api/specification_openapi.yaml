@@ -448,9 +448,10 @@ paths:
         rattachement facultatif remis à la création du compte (`join_token`),
         valable 15 minutes et à usage unique. Une session existante doit avoir
         le rôle student et est conservée. Le jeton de rattachement ne permet
-        que cette route; son utilisation ouvre une session élève. Le
-        rattachement est accepté d'office et l'élève entre immédiatement dans
-        la classe. Le jeton de rattachement n'est consommé qu'en cas de succès.
+        que cette route; son utilisation ouvre une session élève. La demande
+        reste en attente et l'élève n'accède aux données de classe qu'après
+        approbation par un professeur qui gère la classe. Le jeton de
+        rattachement n'est consommé qu'en cas de succès.
       operationId: joinClassWithToken
       security:
         - bearerAuth: []
@@ -468,7 +469,7 @@ paths:
                   description: Code à 8 caractères, avec ou sans tiret.
       responses:
         "201":
-          description: L'élève est rattaché à la classe.
+          description: La demande de rattachement est créée ou l'adhésion active est confirmée.
           content:
             application/json:
               schema:
@@ -477,7 +478,7 @@ paths:
                 properties:
                   status:
                     type: string
-                    const: active
+                    enum: [pending, active]
                   class:
                     type: object
                     required: [id, name, level, school_name]
@@ -527,6 +528,121 @@ paths:
                 $ref: "#/components/schemas/ErreurAPI"
         "422":
           description: Le code est mal formé ou ne correspond à aucune classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/join-requests:
+    get:
+      summary: Liste les demandes d'accès en attente d'une classe
+      description: Le professeur doit gérer la classe; les adhésions pending n'ont pas accès aux données de classe.
+      operationId: listTeacherClassJoinRequests
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Demandes en attente.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requests]
+                properties:
+                  requests:
+                    type: array
+                    items:
+                      type: object
+                      required: [student_id, first_name, last_name, requested_at]
+                      properties:
+                        student_id:
+                          type: string
+                          format: uuid
+                        first_name:
+                          type: string
+                        last_name:
+                          type: string
+                        requested_at:
+                          type: string
+                          format: date-time
+        "401":
+          description: Session absente ou invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte n'est pas professeur ou ne gère pas cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/join-requests/{studentId}/decision:
+    post:
+      summary: Approuve ou refuse une demande d'accès
+      operationId: decideTeacherClassJoinRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: studentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [active, refused]
+      responses:
+        "204":
+          description: La décision a été enregistrée.
+        "400":
+          description: La décision est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Session absente ou invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte n'est pas professeur ou ne gère pas cette classe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La demande est introuvable ou n'est plus en attente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "409":
+          description: La classe a atteint sa capacité maximale.
           content:
             application/json:
               schema:

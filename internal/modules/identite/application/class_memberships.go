@@ -42,13 +42,12 @@ type ClassSummary struct {
 
 // ClassJoinResult est le résultat d'une demande de rattachement.
 type ClassJoinResult struct {
-	// Status vaut active : le rattachement est accepté d'office.
+	// Status vaut pending jusqu'à l'approbation du professeur.
 	Status string
 	Class  ClassSummary
 
-	// AccessToken ouvre l'espace élève (cahier, matières, agenda). Il n'est
-	// renvoyé qu'une fois, à l'instant du rattachement : c'est la session de
-	// l'élève, distincte du jeton de rattachement à usage unique.
+	// AccessToken ouvre une session élève. Les données de classe restent
+	// inaccessibles tant que l'adhésion est pending.
 	AccessToken string
 	ExpiresAt   time.Time
 }
@@ -165,7 +164,7 @@ func (uc *JoinClass) ExecuteForStudent(
 		return ClassJoinResult{}, err
 	}
 	return ClassJoinResult{
-		Status: ClassMembershipActive,
+		Status: outcome.Status,
 		Class: ClassSummary{
 			ID:         outcome.ClassID,
 			Name:       outcome.ClassName,

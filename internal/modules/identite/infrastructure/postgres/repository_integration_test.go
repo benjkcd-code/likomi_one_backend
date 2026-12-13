@@ -502,6 +502,73 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	if err != nil || len(teacherRoles) != 1 || teacherRoles[0] != domaine.RoleTeacher {
 		t.Fatalf("rôle professeur = %v, erreur=%v", teacherRoles, err)
 	}
+	joinStudentAcceptedAt := time.Now().UTC()
+	joinStudent := domaine.User{
+		FirstName:       "Élève",
+		LastName:        "En attente",
+		Phone:           stringPointer("+242060000010"),
+		TermsAcceptedAt: &joinStudentAcceptedAt,
+	}
+	const approvalJoinTokenHash = "e1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff00"
+	const approvalSessionTokenHash = "f1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff00"
+	joinStudentID, _, _, err := repository.CreateStudentAccount(
+		ctx,
+		joinStudent,
+		approvalJoinTokenHash,
+		joinStudentAcceptedAt.Add(15*time.Minute),
+		approvalSessionTokenHash,
+		joinStudentAcceptedAt.Add(7*24*time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("créer l'élève demandant l'accès: %v", err)
+	}
+	const approvalClassID = "50111111-1111-4111-8111-111111111111"
+	const approvalClassCode = "Q2W3-E4R5"
+	approvalClassCodeHash, err := domaine.HashClassJoinCode(approvalClassCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO classes (id, school_id, created_by, name, level, join_code_hash, capacity)
+		VALUES ($1, $2, $3, 'Classe à approuver', '3e', $4, 1)`,
+		approvalClassID, teacherSchoolID, teacherID.String(), approvalClassCodeHash); err != nil {
+		t.Fatalf("créer la classe à approbation: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO class_teachers (class_id, teacher_user_id) VALUES ($1, $2)`,
+		approvalClassID, teacherID.String()); err != nil {
+		t.Fatalf("rattacher le professeur à la classe à approbation: %v", err)
+	}
+	joinOutcome, err := repository.JoinClassWithSession(ctx, joinStudentID, approvalClassCodeHash)
+	if err != nil || joinOutcome.Status != application.ClassMembershipPending {
+		t.Fatalf("demande de rattachement = %+v, erreur=%v", joinOutcome, err)
+	}
+	joinRequests, err := repository.ListClassJoinRequests(ctx, teacherID, approvalClassID)
+	if err != nil || len(joinRequests) != 1 ||
+		joinRequests[0].StudentID != joinStudentID.String() {
+		t.Fatalf("demande visible au professeur = %+v, erreur=%v", joinRequests, err)
+	}
+	activeStudents, err := repository.ReadClassStudents(ctx, teacherID, approvalClassID)
+	if err != nil || len(activeStudents) != 0 {
+		t.Fatalf("l'élève pending ne doit pas être dans la liste des élèves: %+v, erreur=%v", activeStudents, err)
+	}
+	if err := repository.DecideClassJoinRequest(
+		ctx, teacherID, approvalClassID, joinStudentID.String(), application.ClassMembershipActive,
+	); err != nil {
+		t.Fatalf("le professeur doit pouvoir approuver la demande: %v", err)
+	}
+	activeStudents, err = repository.ReadClassStudents(ctx, teacherID, approvalClassID)
+	if err != nil || len(activeStudents) != 1 ||
+		activeStudents[0].ID != joinStudentID.String() {
+		t.Fatalf("l'élève approuvé doit accéder à la classe: %+v, erreur=%v", activeStudents, err)
+	}
+	var approvedStatus string
+	if err := testPool.QueryRow(ctx, `
+		SELECT status::text FROM class_memberships
+		WHERE class_id = $1 AND student_user_id = $2`,
+		approvalClassID, joinStudentID.String()).Scan(&approvedStatus); err != nil || approvedStatus != application.ClassMembershipActive {
+		t.Fatalf("statut après approbation = %q, erreur=%v", approvedStatus, err)
+	}
 	const sharingClassID = "51111111-1111-4111-8111-111111111111"
 	const sharingSubjectID = "52222222-2222-4222-8222-222222222222"
 	const sharingOtherClassID = "53333333-3333-4333-8333-333333333333"

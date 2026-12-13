@@ -96,13 +96,12 @@ Le code de classe fait **8 caractères** (`XXXX-XXXX`), comme celui généré à
 `POST /api/v1/accounts` crée une session élève valable 7 jours. Il renvoie aussi, lorsque la migration `00018` est appliquée, un **jeton de rattachement** (`join_token`) valable 15 minutes et à usage unique, réservé au rattachement immédiat. Ce jeton ne remplace pas la session et n'ouvre aucune autre route.
 
 - `POST /api/v1/accounts` renvoie `access_token`, `token_type` et `expires_at`; elle renvoie aussi `join_token` et `join_token_expires_at` si la migration `00018` est appliquée. En son absence, la session est créée, mais le rattachement immédiat par jeton est indisponible.
-- `POST /api/v1/classes/join` avec `Authorization: Bearer <access_token>` et `{"code":"AB3D-7K9M"}` rattache une session élève déjà authentifiée sans créer de seconde session; la réponse `201` contient `status` et `class`.
+- `POST /api/v1/classes/join` avec `Authorization: Bearer <access_token>` et `{"code":"AB3D-7K9M"}` crée une demande d'accès pour une session élève déjà authentifiée sans créer de seconde session; la réponse `201` contient `status: "pending"` et `class`.
 - Le flux immédiat reste possible avec `Authorization: Bearer <join_token>`. Dans ce cas, la réponse `201` contient aussi `access_token`, `token_type: "Bearer"` et `expires_at` : une session élève est créée avec le rattachement. Le code de classe n'est jamais renvoyé.
-- Le rattachement est **accepté d'office** : l'élève entre immédiatement dans la classe et son effectif est mis à jour. Les contrôles restent bloquants : code inconnu, code expiré, classe fermée ou classe pleine empêchent l'adhésion. Une adhésion déjà active est idempotente ; une adhésion `refused` est réactivée.
+- Toute nouvelle adhésion reste **en attente d'approbation** (`pending`) : l'élève ne peut pas consulter les données de la classe avant l'approbation. Le professeur qui gère la classe peut consulter les demandes avec `GET /api/v1/teachers/classes/{classId}/join-requests`, puis approuver avec `POST /api/v1/teachers/classes/{classId}/join-requests/{studentId}/decision` et `{"status":"active"}`, ou refuser avec `{"status":"refused"}`. Une adhésion déjà active reste active ; une demande refusée peut être soumise à nouveau avec le code de classe.
+- Les contrôles restent bloquants : code inconnu, code expiré, classe fermée ou classe pleine empêchent la demande. L'effectif n'inclut que les élèves approuvés; l'approbation renvoie `409 class_full` si la capacité est atteinte entre-temps.
 - Le jeton n'est consommé **qu'en cas de succès** : un code erroné laisse le jeton utilisable pour réessayer pendant sa validité.
 - Erreurs : `401 join_token_invalid`, `422 class_code_invalid`, `410 class_code_expired`, `409 class_closed`, `409 class_full`.
-- `GET /api/v1/teachers/classes/{classId}/join-requests` liste les demandes en attente (session professeur, classe qu'il gère). Avec l'acceptation d'office, cette liste est normalement vide : elle ne sert qu'aux demandes créées manuellement en base.
-- `POST /api/v1/teachers/classes/{classId}/join-requests/{studentId}/decision` avec `{"status":"active"}` ou `{"status":"refused"}` renvoie `204`. Une classe ou une demande d'un autre professeur renvoie `403 class_not_assigned` ou `404`.
 
 ## Matières d'une classe
 

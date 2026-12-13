@@ -98,7 +98,7 @@ func (s *classJoinDeciderStub) Execute(
 func TestClassJoinHTTPRattacheEtRenseigneLaClasse(t *testing.T) {
 	expiresAt := time.Now().UTC().Add(7 * 24 * time.Hour).Truncate(time.Second)
 	service := &classJoinerStub{result: application.ClassJoinResult{
-		Status:      application.ClassMembershipActive,
+		Status:      application.ClassMembershipPending,
 		AccessToken: "test-student-access-token",
 		ExpiresAt:   expiresAt,
 		Class: application.ClassSummary{
@@ -142,7 +142,7 @@ func TestClassJoinHTTPRattacheEtRenseigneLaClasse(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatalf("réponse illisible: %v", err)
 	}
-	if body.Status != application.ClassMembershipActive ||
+	if body.Status != application.ClassMembershipPending ||
 		body.AccessToken != "test-student-access-token" ||
 		body.TokenType != "Bearer" ||
 		!body.ExpiresAt.Equal(expiresAt) ||
@@ -177,7 +177,7 @@ func TestClassJoinHTTPAcceptsAuthenticatedStudentSession(t *testing.T) {
 	principal := studentTestPrincipal(t)
 	service := &classJoinerStub{
 		sessionResult: application.ClassJoinResult{
-			Status: application.ClassMembershipActive,
+			Status: application.ClassMembershipPending,
 			Class: application.ClassSummary{
 				ID:   httpJoinClassID,
 				Name: "3e B",
@@ -214,7 +214,7 @@ func TestClassJoinHTTPAcceptsAuthenticatedStudentSession(t *testing.T) {
 		service.sessionCalls != 1 ||
 		service.sessionPrincipal.UserID() != principal.UserID() ||
 		service.code != "AB3D-7K9M" ||
-		body.Status != application.ClassMembershipActive ||
+		body.Status != application.ClassMembershipPending ||
 		body.Class.Name != "3e B" ||
 		body.AccessToken != "" {
 		t.Fatalf("rattachement par session inattendu: %d %s", response.Code, response.Body.String())
@@ -224,7 +224,7 @@ func TestClassJoinHTTPAcceptsAuthenticatedStudentSession(t *testing.T) {
 func TestClassJoinHTTPUsesJoinTokenWhenBearerIsNotASession(t *testing.T) {
 	service := &classJoinerStub{
 		result: application.ClassJoinResult{
-			Status:      application.ClassMembershipActive,
+			Status:      application.ClassMembershipPending,
 			AccessToken: "new-student-session",
 			ExpiresAt:   time.Now().UTC().Add(7 * 24 * time.Hour),
 		},
@@ -414,6 +414,20 @@ func TestClassJoinDecisionHTTPRefuseUneDecisionInvalide(t *testing.T) {
 
 	if response.Code != stdhttp.StatusBadRequest {
 		t.Fatalf("statut inattendu: %d", response.Code)
+	}
+}
+
+func TestClassJoinDecisionHTTPRefuseUneClassePleine(t *testing.T) {
+	service := &classJoinDeciderStub{err: application.ErrClassFull}
+	handler, err := NewClassJoinDecisionHandler(service, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	handler(response, teacherRouteRequest(t, stdhttp.MethodPost, `{"status":"active"}`))
+
+	if response.Code != stdhttp.StatusConflict || !strings.Contains(response.Body.String(), "class_full") {
+		t.Fatalf("statut inattendu: %d (%s)", response.Code, response.Body.String())
 	}
 }
 

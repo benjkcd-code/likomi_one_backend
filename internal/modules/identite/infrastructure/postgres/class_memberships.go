@@ -14,8 +14,8 @@ import (
 	"github.com/amarie/likomi-one-backend/internal/plateforme/base_de_donnees/genere"
 )
 
-// JoinClassWithToken consomme le jeton, active l'adhésion et ouvre la session
-// dans une seule transaction.
+// JoinClassWithToken consomme le jeton, crée une demande d'adhésion et ouvre
+// la session dans une seule transaction.
 //
 // Le jeton n'est consommé qu'en cas de succès : un code de classe erroné ou une
 // classe complète laisse le jeton intact, ce qui permet à l'élève de réessayer
@@ -115,29 +115,32 @@ func joinStudentToClass(
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return application.ClassJoinOutcome{}, fmt.Errorf("lire le rattachement existant: %w", err)
 	}
-	needsActivation := classMembershipNeedsActivation(status, err)
-	if needsActivation && class.Capacity.Valid &&
+	needsRequest := classMembershipNeedsRequest(status, err)
+	if needsRequest && class.Capacity.Valid &&
 		class.ActiveStudents >= int64(class.Capacity.Int32) {
 		return application.ClassJoinOutcome{}, application.ErrClassFull
 	}
 
-	if needsActivation {
-		if _, err := queries.ActivateClassMembership(
+	membershipStatus := application.ClassMembershipActive
+	if needsRequest {
+		requested, err := queries.RequestClassMembership(
 			ctx,
-			genere.ActivateClassMembershipParams{
+			genere.RequestClassMembershipParams{
 				ClassID:       class.ID,
 				StudentUserID: studentID,
 			},
-		); err != nil {
-			return application.ClassJoinOutcome{}, fmt.Errorf("activer le rattachement: %w", err)
+		)
+		if err != nil {
+			return application.ClassJoinOutcome{}, fmt.Errorf("créer la demande de rattachement: %w", err)
 		}
+		membershipStatus = string(requested.Status)
 	}
 	classID, err := uuidString(class.ID)
 	if err != nil {
 		return application.ClassJoinOutcome{}, fmt.Errorf("convertir l'identifiant de la classe: %w", err)
 	}
 	return application.ClassJoinOutcome{
-		Status:     application.ClassMembershipActive,
+		Status:     membershipStatus,
 		ClassID:    classID,
 		ClassName:  class.Name,
 		ClassLevel: class.Level,
@@ -145,7 +148,7 @@ func joinStudentToClass(
 	}, nil
 }
 
-func classMembershipNeedsActivation(
+func classMembershipNeedsRequest(
 	status genere.ClassMembershipStatus,
 	readErr error,
 ) bool {
@@ -201,7 +204,28 @@ func (r *Repository) DecideClassJoinRequest(
 	if err != nil {
 		return err
 	}
-	affectees, err := r.queries.DecideClassMembership(ctx, genere.DecideClassMembershipParams{
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("ouvrir la transaction de décision de rattachement: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	queries := r.queries.WithTx(tx)
+
+	if decision == application.ClassMembershipActive {
+		capacity, err := queries.LockClassForMembershipDecision(ctx, classUUID)
+		if err != nil {
+			return fmt.Errorf("verrouiller la classe avant approbation: %w", err)
+		}
+		activeStudents, err := queries.CountActiveClassMemberships(ctx, classUUID)
+		if err != nil {
+			return fmt.Errorf("compter les élèves actifs avant approbation: %w", err)
+		}
+		if capacity.Valid && activeStudents >= int64(capacity.Int32) {
+			return application.ErrClassFull
+		}
+	}
+
+	affectees, err := queries.DecideClassMembership(ctx, genere.DecideClassMembershipParams{
 		Status:        genere.ClassMembershipStatus(decision),
 		DecidedBy:     teacherUUID,
 		ClassID:       classUUID,
@@ -212,6 +236,9 @@ func (r *Repository) DecideClassJoinRequest(
 	}
 	if affectees == 0 {
 		return application.ErrJoinRequestNotFound
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("valider la décision de rattachement: %w", err)
 	}
 	return nil
 }

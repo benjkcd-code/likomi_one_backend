@@ -31,12 +31,16 @@ FROM class_memberships
 WHERE class_memberships.class_id = sqlc.arg('class_id')
   AND class_memberships.student_user_id = sqlc.arg('student_user_id');
 
--- name: ActivateClassMembership :one
-INSERT INTO class_memberships (class_id, student_user_id, status, decided_at)
-VALUES (sqlc.arg('class_id'), sqlc.arg('student_user_id'), 'active', now())
+-- name: RequestClassMembership :one
+INSERT INTO class_memberships (class_id, student_user_id, status)
+VALUES (sqlc.arg('class_id'), sqlc.arg('student_user_id'), 'pending')
 ON CONFLICT (class_id, student_user_id) DO UPDATE
-SET status = 'active',
-    decided_at = now(),
+SET status = 'pending',
+    requested_at = CASE
+        WHEN class_memberships.status = 'refused' THEN now()
+        ELSE class_memberships.requested_at
+    END,
+    decided_at = NULL,
     decided_by = NULL
 WHERE class_memberships.status <> 'active'
 RETURNING status, requested_at;
@@ -61,3 +65,15 @@ SET status = sqlc.arg('status')::class_membership_status,
 WHERE class_memberships.class_id = sqlc.arg('class_id')
   AND class_memberships.student_user_id = sqlc.arg('student_user_id')
   AND class_memberships.status = 'pending';
+
+-- name: LockClassForMembershipDecision :one
+SELECT capacity
+FROM classes
+WHERE id = sqlc.arg('class_id')
+FOR UPDATE;
+
+-- name: CountActiveClassMemberships :one
+SELECT count(*)::bigint
+FROM class_memberships
+WHERE class_id = sqlc.arg('class_id')
+  AND status = 'active';

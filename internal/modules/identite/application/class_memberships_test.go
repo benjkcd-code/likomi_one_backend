@@ -81,7 +81,7 @@ func (s *classJoinRepositoryStub) DecideClassJoinRequest(
 
 func TestJoinClassTransmetLeJetonEtLeCodeHashes(t *testing.T) {
 	repository := &classJoinRepositoryStub{outcome: ClassJoinOutcome{
-		Status:     ClassMembershipActive,
+		Status:     ClassMembershipPending,
 		ClassID:    classeJoinID,
 		ClassName:  "3e B",
 		ClassLevel: "3e",
@@ -96,7 +96,7 @@ func TestJoinClassTransmetLeJetonEtLeCodeHashes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() erreur inattendue: %v", err)
 	}
-	if resultat.Status != ClassMembershipActive || resultat.Class.Name != "3e B" {
+	if resultat.Status != ClassMembershipPending || resultat.Class.Name != "3e B" {
 		t.Fatalf("résultat inattendu: %+v", resultat)
 	}
 	if resultat.AccessToken == "" {
@@ -130,6 +130,7 @@ func TestJoinClassTransmetLeJetonEtLeCodeHashes(t *testing.T) {
 
 func TestJoinClassWithStudentSessionRequiresStudentRole(t *testing.T) {
 	repository := &classJoinRepositoryStub{outcome: ClassJoinOutcome{
+		Status:    ClassMembershipPending,
 		ClassID:   classeJoinID,
 		ClassName: "3e B",
 	}}
@@ -150,7 +151,7 @@ func TestJoinClassWithStudentSessionRequiresStudentRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Status != ClassMembershipActive ||
+	if result.Status != ClassMembershipPending ||
 		result.Class.Name != "3e B" ||
 		result.AccessToken != "" ||
 		repository.appels != 1 ||

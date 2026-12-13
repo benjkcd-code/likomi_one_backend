@@ -260,6 +260,9 @@ func NewClassJoinDecisionHandler(service classJoinDecider, logger *slog.Logger) 
 		case errors.Is(err, application.ErrJoinDecisionInvalid):
 			writeAccountError(w, stdhttp.StatusBadRequest, "invalid_request")
 			return
+		case errors.Is(err, application.ErrClassFull):
+			writeAccountError(w, stdhttp.StatusConflict, "class_full")
+			return
 		case errors.Is(err, application.ErrTeacherCourseNotFound):
 			writeAccountError(w, stdhttp.StatusNotFound, "class_not_found")
 			return

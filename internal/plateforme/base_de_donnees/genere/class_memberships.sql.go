@@ -11,34 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const activateClassMembership = `-- name: ActivateClassMembership :one
-INSERT INTO class_memberships (class_id, student_user_id, status, decided_at)
-VALUES ($1, $2, 'active', now())
-ON CONFLICT (class_id, student_user_id) DO UPDATE
-SET status = 'active',
-    decided_at = now(),
-    decided_by = NULL
-WHERE class_memberships.status <> 'active'
-RETURNING status, requested_at
-`
-
-type ActivateClassMembershipParams struct {
-	ClassID       pgtype.UUID
-	StudentUserID pgtype.UUID
-}
-
-type ActivateClassMembershipRow struct {
-	Status      ClassMembershipStatus
-	RequestedAt pgtype.Timestamptz
-}
-
-func (q *Queries) ActivateClassMembership(ctx context.Context, arg ActivateClassMembershipParams) (ActivateClassMembershipRow, error) {
-	row := q.db.QueryRow(ctx, activateClassMembership, arg.ClassID, arg.StudentUserID)
-	var i ActivateClassMembershipRow
-	err := row.Scan(&i.Status, &i.RequestedAt)
-	return i, err
-}
-
 const consumeStudentJoinToken = `-- name: ConsumeStudentJoinToken :one
 UPDATE student_join_tokens
 SET consumed_at = now()
@@ -53,6 +25,20 @@ func (q *Queries) ConsumeStudentJoinToken(ctx context.Context, tokenHash string)
 	var user_id pgtype.UUID
 	err := row.Scan(&user_id)
 	return user_id, err
+}
+
+const countActiveClassMemberships = `-- name: CountActiveClassMemberships :one
+SELECT count(*)::bigint
+FROM class_memberships
+WHERE class_id = $1
+  AND status = 'active'
+`
+
+func (q *Queries) CountActiveClassMemberships(ctx context.Context, classID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveClassMemberships, classID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const decideClassMembership = `-- name: DecideClassMembership :execrows
@@ -194,4 +180,50 @@ func (q *Queries) ListClassJoinRequests(ctx context.Context, classID pgtype.UUID
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockClassForMembershipDecision = `-- name: LockClassForMembershipDecision :one
+SELECT capacity
+FROM classes
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockClassForMembershipDecision(ctx context.Context, classID pgtype.UUID) (pgtype.Int4, error) {
+	row := q.db.QueryRow(ctx, lockClassForMembershipDecision, classID)
+	var capacity pgtype.Int4
+	err := row.Scan(&capacity)
+	return capacity, err
+}
+
+const requestClassMembership = `-- name: RequestClassMembership :one
+INSERT INTO class_memberships (class_id, student_user_id, status)
+VALUES ($1, $2, 'pending')
+ON CONFLICT (class_id, student_user_id) DO UPDATE
+SET status = 'pending',
+    requested_at = CASE
+        WHEN class_memberships.status = 'refused' THEN now()
+        ELSE class_memberships.requested_at
+    END,
+    decided_at = NULL,
+    decided_by = NULL
+WHERE class_memberships.status <> 'active'
+RETURNING status, requested_at
+`
+
+type RequestClassMembershipParams struct {
+	ClassID       pgtype.UUID
+	StudentUserID pgtype.UUID
+}
+
+type RequestClassMembershipRow struct {
+	Status      ClassMembershipStatus
+	RequestedAt pgtype.Timestamptz
+}
+
+func (q *Queries) RequestClassMembership(ctx context.Context, arg RequestClassMembershipParams) (RequestClassMembershipRow, error) {
+	row := q.db.QueryRow(ctx, requestClassMembership, arg.ClassID, arg.StudentUserID)
+	var i RequestClassMembershipRow
+	err := row.Scan(&i.Status, &i.RequestedAt)
+	return i, err
 }

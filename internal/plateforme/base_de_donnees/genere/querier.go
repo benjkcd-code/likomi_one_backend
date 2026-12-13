@@ -11,7 +11,6 @@ import (
 )
 
 type Querier interface {
-	ActivateClassMembership(ctx context.Context, arg ActivateClassMembershipParams) (ActivateClassMembershipRow, error)
 	AddSacPlaylistDocument(ctx context.Context, arg AddSacPlaylistDocumentParams) error
 	AddTeacherSchoolWithCode(ctx context.Context, arg AddTeacherSchoolWithCodeParams) (AddTeacherSchoolWithCodeRow, error)
 	AssignUserRole(ctx context.Context, arg AssignUserRoleParams) error
@@ -20,6 +19,7 @@ type Querier interface {
 	ConsumeLoginCode(ctx context.Context, codeID pgtype.UUID) (int64, error)
 	ConsumeStudentJoinToken(ctx context.Context, tokenHash string) (pgtype.UUID, error)
 	ConsumeTeacherLoginCode(ctx context.Context, codeHash string) (pgtype.UUID, error)
+	CountActiveClassMemberships(ctx context.Context, classID pgtype.UUID) (int64, error)
 	CourseOwnedByTeacher(ctx context.Context, arg CourseOwnedByTeacherParams) (bool, error)
 	CreateAdminTeacherRegistrationCode(ctx context.Context, arg CreateAdminTeacherRegistrationCodeParams) error
 	CreateAssessmentTopic(ctx context.Context, arg CreateAssessmentTopicParams) error
@@ -111,10 +111,12 @@ type Querier interface {
 	ListTeacherDashboardLessons(ctx context.Context, arg ListTeacherDashboardLessonsParams) ([]ListTeacherDashboardLessonsRow, error)
 	ListTeacherSchools(ctx context.Context, teacherUserID pgtype.UUID) ([]ListTeacherSchoolsRow, error)
 	ListUserSessions(ctx context.Context, userID pgtype.UUID) ([]ListUserSessionsRow, error)
+	LockClassForMembershipDecision(ctx context.Context, classID pgtype.UUID) (pgtype.Int4, error)
 	MarkSacDocumentsSynced(ctx context.Context, ownerUserID pgtype.UUID) (int64, error)
 	ReadStudentNotebook(ctx context.Context, studentUserID pgtype.UUID) ([]ReadStudentNotebookRow, error)
 	RegenerateTeacherClassJoinCode(ctx context.Context, arg RegenerateTeacherClassJoinCodeParams) (RegenerateTeacherClassJoinCodeRow, error)
 	RenameSacPlaylist(ctx context.Context, arg RenameSacPlaylistParams) (int64, error)
+	RequestClassMembership(ctx context.Context, arg RequestClassMembershipParams) (RequestClassMembershipRow, error)
 	RevokeUserSession(ctx context.Context, arg RevokeUserSessionParams) (int64, error)
 	SacPlaylistOwned(ctx context.Context, arg SacPlaylistOwnedParams) (bool, error)
 	SaveStudentPreferences(ctx context.Context, arg SaveStudentPreferencesParams) error
