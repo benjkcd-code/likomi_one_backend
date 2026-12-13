@@ -321,6 +321,45 @@ func TestSaveTeacherClassSyllabusRejectsInvalidInputBeforePersistence(t *testing
 	}
 }
 
+func TestSaveTeacherClassSyllabusAllowsChapterDayWithoutScheduleSlot(t *testing.T) {
+	writer := &classSyllabusWriterStub{}
+	service, err := NewSaveTeacherClassSyllabus(writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	weekday := "wednesday"
+	scheduledOn := "2026-11-25"
+
+	err = service.Execute(
+		context.Background(),
+		teacherPrincipal(),
+		syllabusClassID,
+		syllabusSubjectID,
+		ClassSyllabusInput{
+			Slots: []ClassScheduleSlotInput{},
+			Chapters: []SyllabusChapterInput{{
+				Title:       "Fonctions affines",
+				Weekday:     &weekday,
+				ScheduledOn: &scheduledOn,
+			}},
+		},
+	)
+	if err != nil {
+		t.Fatalf("Execute() erreur inattendue: %v", err)
+	}
+	if !writer.called ||
+		len(writer.input.Slots) != 0 ||
+		len(writer.input.Chapters) != 1 ||
+		writer.input.Chapters[0].Weekday == nil ||
+		*writer.input.Chapters[0].Weekday != 3 ||
+		writer.input.Chapters[0].ScheduledOn == nil ||
+		!writer.input.Chapters[0].ScheduledOn.Equal(
+			time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC),
+		) {
+		t.Fatalf("chapitre sans créneau hebdomadaire inattendu: %+v", writer.input)
+	}
+}
+
 func TestSaveTeacherClassSyllabusRequiresTeacherAndValidIdentifiers(t *testing.T) {
 	writer := &classSyllabusWriterStub{}
 	service, err := NewSaveTeacherClassSyllabus(writer)

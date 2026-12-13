@@ -252,9 +252,6 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 			if !ok {
 				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.weekday")
 			}
-			if _, exists := seenDays[parsed]; !exists {
-				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.weekday.without_slot")
-			}
 			weekday = &parsed
 		}
 		var scheduledOn *time.Time

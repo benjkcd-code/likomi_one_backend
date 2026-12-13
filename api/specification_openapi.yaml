@@ -882,7 +882,8 @@ paths:
         Remplace de manière atomique les créneaux récurrents du lundi au dimanche
         et les chapitres du syllabus. Les créneaux sont définis par jour, libellé
         horaire et salle facultative. Le professeur doit gérer la classe ou
-        enseigner cette matière.
+        enseigner cette matière. Le jour ou la date prévue d'un chapitre peut
+        être renseigné indépendamment des créneaux hebdomadaires.
       operationId: saveTeacherClassSubjectSyllabus
       security:
         - bearerAuth: []
@@ -951,6 +952,12 @@ paths:
                         additionalProperties:
                           type: string
                           format: date
+                      weekday:
+                        type: string
+                        enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+                      scheduled_on:
+                        type: string
+                        format: date
                       document_ids:
                         type: array
                         maxItems: 100
