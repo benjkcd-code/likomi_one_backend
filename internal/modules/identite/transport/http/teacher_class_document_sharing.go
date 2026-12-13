@@ -29,19 +29,21 @@ type teacherClassDocumentSharingService interface {
 }
 
 type teacherClassDocumentSharingResponse struct {
-	SubjectID      *string `json:"subject_id"`
-	Message        string  `json:"message"`
-	TargetStudents bool    `json:"target_students"`
-	TargetParents  bool    `json:"target_parents"`
-	DurationHours  int     `json:"duration_hours"`
+	SubjectID        *string  `json:"subject_id"`
+	Message          string   `json:"message"`
+	TargetStudents   bool     `json:"target_students"`
+	TargetStudentIDs []string `json:"target_student_ids"`
+	TargetParents    bool     `json:"target_parents"`
+	DurationHours    *int     `json:"duration_hours"`
 }
 
 type teacherClassDocumentSharingRequest struct {
-	SubjectID      json.RawMessage `json:"subject_id"`
-	Message        *string         `json:"message"`
-	TargetStudents *bool           `json:"target_students"`
-	TargetParents  *bool           `json:"target_parents"`
-	DurationHours  *int            `json:"duration_hours"`
+	SubjectID        json.RawMessage `json:"subject_id"`
+	Message          *string         `json:"message"`
+	TargetStudents   *bool           `json:"target_students"`
+	TargetStudentIDs *[]string       `json:"target_student_ids"`
+	TargetParents    *bool           `json:"target_parents"`
+	DurationHours    json.RawMessage `json:"duration_hours"`
 }
 
 func NewTeacherClassDocumentSharingSettingsHandler(
@@ -67,12 +69,17 @@ func NewTeacherClassDocumentSharingSettingsHandler(
 			if !teacherClassDocumentSharingReply(w, logger, err) {
 				return
 			}
+			targetStudentIDs := settings.TargetStudentIDs
+			if targetStudentIDs == nil {
+				targetStudentIDs = []string{}
+			}
 			writeTeacherJSON(w, stdhttp.StatusOK, teacherClassDocumentSharingResponse{
-				SubjectID:      settings.SubjectID,
-				Message:        settings.Message,
-				TargetStudents: settings.TargetStudents,
-				TargetParents:  settings.TargetParents,
-				DurationHours:  settings.DurationHours,
+				SubjectID:        settings.SubjectID,
+				Message:          settings.Message,
+				TargetStudents:   settings.TargetStudents,
+				TargetStudentIDs: targetStudentIDs,
+				TargetParents:    settings.TargetParents,
+				DurationHours:    settings.DurationHours,
 			})
 		case stdhttp.MethodPut:
 			if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
@@ -101,12 +108,26 @@ func NewTeacherClassDocumentSharingSettingsHandler(
 			if request.Message != nil {
 				message = *request.Message
 			}
+			var targetStudentIDs []string
+			if request.TargetStudentIDs != nil {
+				targetStudentIDs = *request.TargetStudentIDs
+			}
+			var durationHours *int
+			if !strings.EqualFold(strings.TrimSpace(string(request.DurationHours)), "null") {
+				var value int
+				if err := json.Unmarshal(request.DurationHours, &value); err != nil {
+					writeAccountError(w, stdhttp.StatusBadRequest, "invalid_request")
+					return
+				}
+				durationHours = &value
+			}
 			err := service.Save(r.Context(), principal, classID, application.TeacherClassDocumentSharingSettings{
-				SubjectID:      subjectID,
-				Message:        message,
-				TargetStudents: *request.TargetStudents,
-				TargetParents:  *request.TargetParents,
-				DurationHours:  *request.DurationHours,
+				SubjectID:        subjectID,
+				Message:          message,
+				TargetStudents:   *request.TargetStudents,
+				TargetStudentIDs: targetStudentIDs,
+				TargetParents:    *request.TargetParents,
+				DurationHours:    durationHours,
 			})
 			if !teacherClassDocumentSharingReply(w, logger, err) {
 				return

@@ -11,11 +11,12 @@ import (
 var ErrInvalidDocumentSharingSettings = errors.New("les préférences de partage des documents sont invalides")
 
 type TeacherClassDocumentSharingSettings struct {
-	SubjectID      *string
-	Message        string
-	TargetStudents bool
-	TargetParents  bool
-	DurationHours  int
+	SubjectID        *string
+	Message          string
+	TargetStudents   bool
+	TargetStudentIDs []string
+	TargetParents    bool
+	DurationHours    *int
 }
 
 type TeacherClassDocumentSharingSettingsRepository interface {
@@ -83,10 +84,26 @@ func (s *TeacherClassDocumentSharingService) Save(
 	if !settings.TargetStudents && !settings.TargetParents {
 		return ErrInvalidDocumentSharingSettings
 	}
-	switch settings.DurationHours {
-	case 24, 48, 168, 336:
-	default:
-		return ErrInvalidDocumentSharingSettings
+	studentIDs := make([]string, 0, len(settings.TargetStudentIDs))
+	seenStudentIDs := make(map[string]struct{}, len(settings.TargetStudentIDs))
+	for _, studentID := range settings.TargetStudentIDs {
+		studentID = strings.ToLower(strings.TrimSpace(studentID))
+		if !uuidPattern.MatchString(studentID) || !settings.TargetStudents {
+			return ErrInvalidDocumentSharingSettings
+		}
+		if _, seen := seenStudentIDs[studentID]; seen {
+			continue
+		}
+		seenStudentIDs[studentID] = struct{}{}
+		studentIDs = append(studentIDs, studentID)
+	}
+	settings.TargetStudentIDs = studentIDs
+	if settings.DurationHours != nil {
+		switch *settings.DurationHours {
+		case 24, 48, 168, 336:
+		default:
+			return ErrInvalidDocumentSharingSettings
+		}
 	}
 	return s.repository.SaveTeacherClassDocumentSharingSettings(
 		ctx,

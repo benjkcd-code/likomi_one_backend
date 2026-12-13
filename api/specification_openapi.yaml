@@ -1258,7 +1258,7 @@ paths:
         Renvoie les préférences privées du professeur connecté. Elles sont
         enregistrées sans exposer les documents aux élèves ou à leurs parents.
         Sans préférences enregistrées, les valeurs par défaut sont sujet null,
-        message vide, élèves activés, parents désactivés et durée de 24 heures.
+        message vide, tous les élèves activés et durée de 24 heures.
       operationId: getTeacherClassDocumentSharingSettings
       security:
         - bearerAuth: []
@@ -1294,8 +1294,11 @@ paths:
         Stocke uniquement les préférences du professeur. Cet enregistrement
         n'expose ni ne publie de document aux élèves ou à leurs parents.
         Une matière facultative doit appartenir à la classe; au moins un public
-        doit être activé et la durée doit être 24, 48, 168 ou 336 heures. Le
-        message est facultatif pour assurer la compatibilité des anciens clients.
+        doit être activé et la durée doit être 24, 48, 168, 336 heures ou null
+        pour une durée indéterminée. La
+        liste facultative des identifiants cible les élèves actifs de la classe;
+        lorsqu'elle est omise, le comportement historique cible tous les élèves.
+        Le message est facultatif pour assurer la compatibilité des anciens clients.
       operationId: setTeacherClassDocumentSharingSettings
       security:
         - bearerAuth: []
@@ -4070,11 +4073,20 @@ components:
           description: Message privé enregistré avec les préférences du professeur.
         target_students:
           type: boolean
+        target_student_ids:
+          type: array
+          description: >
+            Élèves actifs sélectionnés. Une liste vide avec target_students=true
+            conserve la signification historique « tous les élèves ».
+          items:
+            type: string
+            format: uuid
         target_parents:
           type: boolean
         duration_hours:
-          type: integer
-          enum: [24, 48, 168, 336]
+          type: [integer, "null"]
+          enum: [24, 48, 168, 336, null]
+          description: Null signifie que le partage n'a pas de date d'expiration.
     SourceCoursPage:
       type: object
       required: [index, text]

@@ -38,20 +38,25 @@ func (r *Repository) ReadTeacherClassDocumentSharingSettings(
 	}
 
 	var subjectUUID pgtype.UUID
+	defaultDuration := 24
 	settings := application.TeacherClassDocumentSharingSettings{
-		TargetStudents: true,
-		DurationHours:  24,
+		TargetStudents:   true,
+		TargetStudentIDs: []string{},
+		DurationHours:    &defaultDuration,
 	}
+	var durationHours pgtype.Int4
 	err = r.pool.QueryRow(ctx, `
-		SELECT subject_id, message, target_students, target_parents, duration_hours
+		SELECT subject_id, message, target_students, target_student_ids,
+		       target_parents, duration_hours
 		FROM teacher_class_document_sharing_settings
 		WHERE class_id = $1 AND teacher_user_id = $2
 	`, classUUID, teacherUUID).Scan(
 		&subjectUUID,
 		&settings.Message,
 		&settings.TargetStudents,
+		&settings.TargetStudentIDs,
 		&settings.TargetParents,
-		&settings.DurationHours,
+		&durationHours,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return settings, nil
@@ -69,6 +74,14 @@ func (r *Repository) ReadTeacherClassDocumentSharingSettings(
 			)
 		}
 		settings.SubjectID = &subjectID
+	}
+	if settings.TargetStudentIDs == nil {
+		settings.TargetStudentIDs = []string{}
+	}
+	settings.DurationHours = nil
+	if durationHours.Valid {
+		value := int(durationHours.Int32)
+		settings.DurationHours = &value
 	}
 	return settings, nil
 }
@@ -124,22 +137,54 @@ func (r *Repository) SaveTeacherClassDocumentSharingSettings(
 		}
 	}
 
+	studentUUIDs := make([]pgtype.UUID, 0, len(settings.TargetStudentIDs))
+	for _, studentID := range settings.TargetStudentIDs {
+		studentUUID, err := uuidValue(studentID)
+		if err != nil {
+			return application.ErrInvalidDocumentSharingSettings
+		}
+		studentUUIDs = append(studentUUIDs, studentUUID)
+	}
+	durationHours := pgtype.Int4{}
+	if settings.DurationHours != nil {
+		durationHours = pgtype.Int4{
+			Int32: int32(*settings.DurationHours),
+			Valid: true,
+		}
+	}
+	if len(studentUUIDs) > 0 {
+		var activeStudentCount int64
+		if err := tx.QueryRow(ctx, `
+			SELECT count(*)
+			FROM class_memberships
+			WHERE class_id = $1
+			  AND student_user_id = ANY($2::uuid[])
+			  AND status = 'active'
+		`, classUUID, studentUUIDs).Scan(&activeStudentCount); err != nil {
+			return fmt.Errorf("vérifier les élèves sélectionnés pour le partage: %w", err)
+		}
+		if activeStudentCount != int64(len(studentUUIDs)) {
+			return application.ErrInvalidDocumentSharingSettings
+		}
+	}
+
 	_, err = tx.Exec(ctx, `
 		INSERT INTO teacher_class_document_sharing_settings (
-			class_id, teacher_user_id, subject_id, message,
+			class_id, teacher_user_id, subject_id, message, target_student_ids,
 			target_students, target_parents, duration_hours
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (class_id, teacher_user_id)
 		DO UPDATE SET
 			subject_id = EXCLUDED.subject_id,
 			message = EXCLUDED.message,
+			target_student_ids = EXCLUDED.target_student_ids,
 			target_students = EXCLUDED.target_students,
 			target_parents = EXCLUDED.target_parents,
 			duration_hours = EXCLUDED.duration_hours,
 			updated_at = now()
-	`, classUUID, teacherUUID, subjectUUID, settings.Message, settings.TargetStudents,
-		settings.TargetParents, settings.DurationHours)
+	`, classUUID, teacherUUID, subjectUUID, settings.Message, studentUUIDs,
+		settings.TargetStudents, settings.TargetParents, durationHours)
 	if err != nil {
 		return fmt.Errorf("enregistrer les préférences de partage des documents: %w", err)
 	}

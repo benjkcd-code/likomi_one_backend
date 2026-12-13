@@ -620,7 +620,8 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	if err != nil || defaultSharingSettings.SubjectID != nil ||
 		defaultSharingSettings.Message != "" ||
 		!defaultSharingSettings.TargetStudents || defaultSharingSettings.TargetParents ||
-		defaultSharingSettings.DurationHours != 24 {
+		defaultSharingSettings.DurationHours == nil ||
+		*defaultSharingSettings.DurationHours != 24 {
 		t.Fatalf("préférences de partage par défaut inattendues: %+v erreur=%v",
 			defaultSharingSettings, err)
 	}
@@ -629,7 +630,7 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		Message:        "À lire avant le cours.",
 		TargetStudents: true,
 		TargetParents:  true,
-		DurationHours:  48,
+		DurationHours:  intPointer(48),
 	}
 	if err := repository.SaveTeacherClassDocumentSharingSettings(
 		ctx, teacherID, sharingClassID, shareSettings,
@@ -643,14 +644,28 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		*persistedSharingSettings.SubjectID != sharingSubjectID ||
 		persistedSharingSettings.Message != "À lire avant le cours." ||
 		!persistedSharingSettings.TargetStudents || !persistedSharingSettings.TargetParents ||
-		persistedSharingSettings.DurationHours != 48 {
+		persistedSharingSettings.DurationHours == nil ||
+		*persistedSharingSettings.DurationHours != 48 {
 		t.Fatalf("préférences de partage persistées inattendues: %+v erreur=%v",
+			persistedSharingSettings, err)
+	}
+	shareSettings.DurationHours = nil
+	if err := repository.SaveTeacherClassDocumentSharingSettings(
+		ctx, teacherID, sharingClassID, shareSettings,
+	); err != nil {
+		t.Fatalf("enregistrer une durée indéterminée: %v", err)
+	}
+	persistedSharingSettings, err = repository.ReadTeacherClassDocumentSharingSettings(
+		ctx, teacherID, sharingClassID,
+	)
+	if err != nil || persistedSharingSettings.DurationHours != nil {
+		t.Fatalf("durée indéterminée non persistée: %+v erreur=%v",
 			persistedSharingSettings, err)
 	}
 	if err := repository.SaveTeacherClassDocumentSharingSettings(ctx, teacherID, sharingClassID,
 		application.TeacherClassDocumentSharingSettings{
 			TargetStudents: true,
-			DurationHours:  24,
+			DurationHours:  intPointer(24),
 			SubjectID:      stringPointer(sharingOtherSubjectID),
 		}); !errors.Is(err, application.ErrInvalidDocumentSharingSettings) {
 		t.Fatalf("matière d'une autre classe acceptée: %v", err)
@@ -1174,5 +1189,9 @@ func mustUserID(t *testing.T, value string) domaine.UserID {
 }
 
 func stringPointer(value string) *string {
+	return &value
+}
+
+func intPointer(value int) *int {
 	return &value
 }

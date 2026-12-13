@@ -717,15 +717,16 @@ CREATE TABLE teacher_class_document_sharing_settings (
     teacher_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     subject_id uuid REFERENCES class_subjects(id) ON DELETE SET NULL,
     message text NOT NULL DEFAULT '',
+    target_student_ids uuid[] NOT NULL DEFAULT '{}',
     target_students boolean NOT NULL,
     target_parents boolean NOT NULL,
-    duration_hours integer NOT NULL,
+    duration_hours integer,
     updated_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (class_id, teacher_user_id),
     CONSTRAINT teacher_class_document_sharing_recipient_check
         CHECK (target_students OR target_parents),
     CONSTRAINT teacher_class_document_sharing_duration_check
-        CHECK (duration_hours IN (24, 48, 168, 336))
+        CHECK (duration_hours IS NULL OR duration_hours IN (24, 48, 168, 336))
 );
 
 CREATE TABLE syllabus_chapter_documents (

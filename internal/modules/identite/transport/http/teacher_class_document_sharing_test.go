@@ -50,8 +50,11 @@ func TestTeacherClassDocumentSharingSettingsGETReturnsContract(t *testing.T) {
 			SubjectID:      &subjectID,
 			Message:        "À lire avant le cours.",
 			TargetStudents: true,
-			TargetParents:  false,
-			DurationHours:  48,
+			TargetStudentIDs: []string{
+				"c1b2c3d4-e5f6-4711-8910-111213141516",
+			},
+			TargetParents: false,
+			DurationHours: intPointer(48),
 		},
 	}
 	handler, err := NewTeacherClassDocumentSharingSettingsHandler(service, slog.Default())
@@ -72,9 +75,26 @@ func TestTeacherClassDocumentSharingSettingsGETReturnsContract(t *testing.T) {
 		service.classID != httpTestClassID || body["subject_id"] != subjectID ||
 		body["message"] != "À lire avant le cours." ||
 		body["target_students"] != true || body["target_parents"] != false ||
+		len(body["target_student_ids"].([]any)) != 1 ||
+		body["target_student_ids"].([]any)[0] != "c1b2c3d4-e5f6-4711-8910-111213141516" ||
 		body["duration_hours"] != float64(48) {
 		t.Fatalf("réponse inattendue: status=%d body=%s service=%+v",
 			response.Code, response.Body.String(), service)
+	}
+	service.settings.DurationHours = nil
+	indefiniteResponse := httptest.NewRecorder()
+	handler.ServeHTTP(indefiniteResponse, newTeacherClassDocumentSharingRequest(t,
+		stdhttp.MethodGet,
+		"",
+	))
+	var indefiniteBody map[string]any
+	if err := json.Unmarshal(indefiniteResponse.Body.Bytes(), &indefiniteBody); err != nil {
+		t.Fatal(err)
+	}
+	if indefiniteResponse.Code != stdhttp.StatusOK ||
+		indefiniteBody["duration_hours"] != nil {
+		t.Fatalf("durée indéterminée absente de la réponse: status=%d body=%s",
+			indefiniteResponse.Code, indefiniteResponse.Body.String())
 	}
 }
 
@@ -87,13 +107,16 @@ func TestTeacherClassDocumentSharingSettingsPUTSavesPreferences(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, newTeacherClassDocumentSharingRequest(t,
 		stdhttp.MethodPut,
-		`{"subject_id":null,"message":"À lire avant le cours.","target_students":false,"target_parents":true,"duration_hours":168}`,
+		`{"subject_id":null,"message":"À lire avant le cours.","target_students":true,"target_student_ids":["c1b2c3d4-e5f6-4711-8910-111213141516"],"target_parents":false,"duration_hours":168}`,
 	))
 	if response.Code != stdhttp.StatusNoContent || service.saves != 1 ||
 		service.classID != httpTestClassID || service.settings.SubjectID != nil ||
 		service.settings.Message != "À lire avant le cours." ||
-		service.settings.TargetStudents || !service.settings.TargetParents ||
-		service.settings.DurationHours != 168 {
+		!service.settings.TargetStudents || service.settings.TargetParents ||
+		len(service.settings.TargetStudentIDs) != 1 ||
+		service.settings.TargetStudentIDs[0] != "c1b2c3d4-e5f6-4711-8910-111213141516" ||
+		service.settings.DurationHours == nil ||
+		*service.settings.DurationHours != 168 {
 		t.Fatalf("enregistrement inattendu: status=%d body=%s service=%+v",
 			response.Code, response.Body.String(), service)
 	}
@@ -106,6 +129,20 @@ func TestTeacherClassDocumentSharingSettingsPUTSavesPreferences(t *testing.T) {
 		t.Fatalf("ancien client sans message refusé: status=%d body=%s service=%+v",
 			legacyResponse.Code, legacyResponse.Body.String(), service)
 	}
+	indefiniteResponse := httptest.NewRecorder()
+	handler.ServeHTTP(indefiniteResponse, newTeacherClassDocumentSharingRequest(t,
+		stdhttp.MethodPut,
+		`{"subject_id":null,"target_students":true,"target_parents":false,"duration_hours":null}`,
+	))
+	if indefiniteResponse.Code != stdhttp.StatusNoContent ||
+		service.settings.DurationHours != nil {
+		t.Fatalf("durée indéterminée refusée: status=%d body=%s service=%+v",
+			indefiniteResponse.Code, indefiniteResponse.Body.String(), service)
+	}
+}
+
+func intPointer(value int) *int {
+	return &value
 }
 
 func TestTeacherClassDocumentSharingSettingsPUTRequiresEveryField(t *testing.T) {
