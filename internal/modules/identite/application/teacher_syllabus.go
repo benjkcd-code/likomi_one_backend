@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -126,8 +127,11 @@ func (uc *SaveTeacherClassSyllabus) Execute(
 }
 
 func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, error) {
-	if len(input.Slots) > maxScheduleSlots || len(input.Chapters) > maxSyllabusChapters {
-		return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+	if len(input.Slots) > maxScheduleSlots {
+		return NormalizedClassSyllabus{}, invalidSyllabus("slots.count")
+	}
+	if len(input.Chapters) > maxSyllabusChapters {
+		return NormalizedClassSyllabus{}, invalidSyllabus("chapters.count")
 	}
 
 	slots := make([]ClassScheduleSlot, 0, len(input.Slots))
@@ -135,18 +139,19 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 	for _, slot := range input.Slots {
 		weekday, ok := syllabusWeekday(strings.ToLower(strings.TrimSpace(slot.Day)))
 		if !ok {
-			return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+			return NormalizedClassSyllabus{}, invalidSyllabus("slots.day")
 		}
 		if _, exists := seenDays[weekday]; exists {
-			return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+			return NormalizedClassSyllabus{}, invalidSyllabus("slots.day.duplicate")
 		}
 		seenDays[weekday] = struct{}{}
 		timeLabel := strings.TrimSpace(slot.Time)
 		room := strings.TrimSpace(slot.Room)
-		if len([]rune(timeLabel)) > maxScheduleTime ||
-			len([]rune(room)) > maxScheduleRoom ||
-			!validScheduleTime(timeLabel) {
-			return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+		if len([]rune(timeLabel)) > maxScheduleTime || !validScheduleTime(timeLabel) {
+			return NormalizedClassSyllabus{}, invalidSyllabus("slots.time")
+		}
+		if len([]rune(room)) > maxScheduleRoom {
+			return NormalizedClassSyllabus{}, invalidSyllabus("slots.room")
 		}
 		slots = append(slots, ClassScheduleSlot{
 			Weekday: weekday,
@@ -160,18 +165,21 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 		title := strings.TrimSpace(chapter.Title)
 		page := strings.TrimSpace(chapter.Page)
 		note := strings.TrimSpace(chapter.Note)
-		if len([]rune(title)) < 2 ||
-			len([]rune(title)) > maxSyllabusTitle ||
-			len([]rune(page)) > maxSyllabusPage ||
-			len([]rune(note)) > maxSyllabusNote {
-			return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+		if len([]rune(title)) < 2 || len([]rune(title)) > maxSyllabusTitle {
+			return NormalizedClassSyllabus{}, invalidSyllabus("chapters.title")
+		}
+		if len([]rune(page)) > maxSyllabusPage {
+			return NormalizedClassSyllabus{}, invalidSyllabus("chapters.page")
+		}
+		if len([]rune(note)) > maxSyllabusNote {
+			return NormalizedClassSyllabus{}, invalidSyllabus("chapters.note")
 		}
 		firstPage, lastPage, err := parseSyllabusPages(page)
 		if err != nil {
-			return NormalizedClassSyllabus{}, err
+			return NormalizedClassSyllabus{}, fmt.Errorf("%w: chapters.page", err)
 		}
 		if len(chapter.Subtitles) > maxSyllabusParts {
-			return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+			return NormalizedClassSyllabus{}, invalidSyllabus("chapters.subtitles.count")
 		}
 		subtitles := make([]string, 0, len(chapter.Subtitles))
 		seenSubtitles := make(map[string]struct{}, len(chapter.Subtitles))
@@ -180,10 +188,10 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 			normalizedSubtitle := strings.ToLower(subtitle)
 			if len([]rune(subtitle)) == 0 ||
 				len([]rune(subtitle)) > maxSyllabusTitle {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.subtitles.value")
 			}
 			if _, duplicate := seenSubtitles[normalizedSubtitle]; duplicate {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.subtitles.duplicate")
 			}
 			seenSubtitles[normalizedSubtitle] = struct{}{}
 			subtitles = append(subtitles, subtitle)
@@ -196,10 +204,10 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 		for _, rawSubtitle := range chapter.CompletedSubtitles {
 			subtitle := strings.TrimSpace(rawSubtitle)
 			if _, exists := availableSubtitles[subtitle]; !exists {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.completed_subtitles")
 			}
 			if _, duplicate := completedSet[subtitle]; duplicate {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.completed_subtitles.duplicate")
 			}
 			completedSet[subtitle] = struct{}{}
 		}
@@ -207,11 +215,11 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 		for rawSubtitle, rawDate := range chapter.CompletedSubtitlesOn {
 			subtitle := strings.TrimSpace(rawSubtitle)
 			if _, completed := completedSet[subtitle]; !completed {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.completed_subtitles_on.key")
 			}
 			completedOn, err := time.Parse("2006-01-02", strings.TrimSpace(rawDate))
 			if err != nil {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.completed_subtitles_on.date")
 			}
 			completedSubtitlesOn[subtitle] = completedOn
 		}
@@ -224,15 +232,15 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 		attachmentIDs := make([]string, 0, len(chapter.AttachmentIDs))
 		seenAttachments := make(map[string]struct{}, len(chapter.AttachmentIDs))
 		if len(chapter.AttachmentIDs) > maxSyllabusAttachments {
-			return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+			return NormalizedClassSyllabus{}, invalidSyllabus("chapters.document_ids.count")
 		}
 		for _, rawID := range chapter.AttachmentIDs {
 			id := strings.ToLower(strings.TrimSpace(rawID))
 			if !uuidPattern.MatchString(id) {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.document_ids.value")
 			}
 			if _, duplicate := seenAttachments[id]; duplicate {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.document_ids.duplicate")
 			}
 			seenAttachments[id] = struct{}{}
 			attachmentIDs = append(attachmentIDs, id)
@@ -242,10 +250,10 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 			normalizedDay := strings.ToLower(strings.TrimSpace(*chapter.Weekday))
 			parsed, ok := syllabusWeekday(normalizedDay)
 			if !ok {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.weekday")
 			}
 			if _, exists := seenDays[parsed]; !exists {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.weekday.without_slot")
 			}
 			weekday = &parsed
 		}
@@ -253,14 +261,14 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 		if chapter.ScheduledOn != nil {
 			parsed, err := time.Parse("2006-01-02", strings.TrimSpace(*chapter.ScheduledOn))
 			if err != nil || weekday == nil {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.scheduled_on")
 			}
 			isoWeekday := int(parsed.Weekday())
 			if isoWeekday == 0 {
 				isoWeekday = 7
 			}
 			if int16(isoWeekday) != *weekday {
-				return NormalizedClassSyllabus{}, ErrInvalidTeacherSyllabus
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.scheduled_on.weekday_mismatch")
 			}
 			scheduledOn = &parsed
 		}
@@ -279,6 +287,10 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 		})
 	}
 	return NormalizedClassSyllabus{Slots: slots, Chapters: chapters}, nil
+}
+
+func invalidSyllabus(field string) error {
+	return fmt.Errorf("%w: %s", ErrInvalidTeacherSyllabus, field)
 }
 
 func validScheduleTime(value string) bool {

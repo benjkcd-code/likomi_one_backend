@@ -122,6 +122,41 @@ func TestSaveTeacherClassSyllabusNormalizesAndPersistsScheduleAndChapters(t *tes
 	}
 }
 
+func TestNormalizeTeacherSyllabusAcceptsVisibleScheduleAndChapterValues(t *testing.T) {
+	weekday := "monday"
+	scheduledOn := "2026-12-14"
+	_, err := normaliserSyllabus(ClassSyllabusInput{
+		Slots: []ClassScheduleSlotInput{
+			{Day: "monday", Time: "8h30 – 10h45", Room: "6e"},
+		},
+		Chapters: []SyllabusChapterInput{
+			{
+				Title:       "Fonction",
+				Subtitles:   []string{"1.1.Definition"},
+				Weekday:     &weekday,
+				ScheduledOn: &scheduledOn,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("les valeurs visibles dans la capture doivent être acceptées: %v", err)
+	}
+}
+
+func TestNormalizeTeacherSyllabusReportsInvalidFieldWithoutInputValues(t *testing.T) {
+	_, err := normaliserSyllabus(ClassSyllabusInput{
+		Slots: []ClassScheduleSlotInput{
+			{Day: "monday", Time: "après-midi", Room: "6e"},
+		},
+	})
+	if !errors.Is(err, ErrInvalidTeacherSyllabus) {
+		t.Fatalf("erreur = %v, attendu ErrInvalidTeacherSyllabus", err)
+	}
+	if got, want := err.Error(), ErrInvalidTeacherSyllabus.Error()+": slots.time"; got != want {
+		t.Fatalf("erreur = %q, attendu %q", got, want)
+	}
+}
+
 func TestSaveTeacherClassSyllabusRejectsInvalidInputBeforePersistence(t *testing.T) {
 	for _, test := range []struct {
 		name  string

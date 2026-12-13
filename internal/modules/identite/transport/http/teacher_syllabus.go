@@ -71,6 +71,7 @@ func NewTeacherClassSyllabusSaveHandler(
 			return
 		}
 		if request.Slots == nil || request.Chapters == nil {
+			logger.Warn("requête de syllabus invalide", "field", "slots_or_chapters")
 			writeAccountError(w, stdhttp.StatusBadRequest, "invalid_request")
 			return
 		}
@@ -115,6 +116,7 @@ func NewTeacherClassSyllabusSaveHandler(
 		case errors.Is(err, application.ErrTeacherCourseNotFound):
 			writeAccountError(w, stdhttp.StatusNotFound, "subject_not_found")
 		case errors.Is(err, application.ErrInvalidTeacherSyllabus):
+			logger.Warn("requête de syllabus invalide", "validation_error", err)
 			writeAccountError(w, stdhttp.StatusBadRequest, "invalid_request")
 		case err != nil:
 			logger.Error(
