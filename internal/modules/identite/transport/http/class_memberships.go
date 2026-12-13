@@ -39,11 +39,11 @@ type classSummaryResponse struct {
 }
 
 type classJoinResponse struct {
-	Status      string               `json:"status"`
-	Class       classSummaryResponse `json:"class"`
-	AccessToken string               `json:"access_token,omitempty"`
-	TokenType   string               `json:"token_type,omitempty"`
-	ExpiresAt   *time.Time           `json:"expires_at,omitempty"`
+	Status      string                `json:"status"`
+	Class       *classSummaryResponse `json:"class,omitempty"`
+	AccessToken string                `json:"access_token,omitempty"`
+	TokenType   string                `json:"token_type,omitempty"`
+	ExpiresAt   *time.Time            `json:"expires_at,omitempty"`
 }
 
 type classJoinRequestResponse struct {
@@ -151,17 +151,21 @@ func NewClassJoinHandlerWithSessions(
 			expiresAt = &value
 			tokenType = "Bearer"
 		}
+		var class *classSummaryResponse
+		if result.Status == application.ClassMembershipActive {
+			class = &classSummaryResponse{
+				ID:         result.Class.ID,
+				Name:       result.Class.Name,
+				Level:      result.Class.Level,
+				SchoolName: result.Class.SchoolName,
+			}
+		}
 		writeTeacherJSON(w, stdhttp.StatusCreated, classJoinResponse{
 			Status:      result.Status,
 			AccessToken: result.AccessToken,
 			TokenType:   tokenType,
 			ExpiresAt:   expiresAt,
-			Class: classSummaryResponse{
-				ID:         result.Class.ID,
-				Name:       result.Class.Name,
-				Level:      result.Class.Level,
-				SchoolName: result.Class.SchoolName,
-			},
+			Class:       class,
 		})
 	}, nil
 }

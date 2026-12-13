@@ -83,7 +83,7 @@ func (r *Repository) ReadStudentNotebook(
 			break
 		}
 	}
-	if !hasActiveClass && len(notebook.Classes) > 0 {
+	if !hasActiveClass && rows[0].HasPendingMembership {
 		notebook.Access = application.StudentNotebookAccessAwaitingTeacher
 	}
 	subjectIndexes := make(map[string]int, len(rows))

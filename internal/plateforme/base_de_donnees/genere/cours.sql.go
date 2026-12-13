@@ -439,7 +439,7 @@ WITH student_classes AS (
     FROM class_memberships
     JOIN classes ON classes.id = class_memberships.class_id
     WHERE class_memberships.student_user_id = $1
-      AND class_memberships.status IN ('active', 'pending')
+      AND class_memberships.status = 'active'
 )
 SELECT
     student.first_name,
@@ -447,6 +447,12 @@ SELECT
     COALESCE(student.phone, '') AS phone,
     COALESCE(student.email, '') AS email,
     COALESCE(to_char(student.birth_date, 'YYYY-MM-DD'), '')::text AS birth_date,
+    EXISTS (
+        SELECT 1
+        FROM class_memberships AS pending_memberships
+        WHERE pending_memberships.student_user_id = student.id
+          AND pending_memberships.status = 'pending'
+    ) AS has_pending_membership,
     student_classes.id AS class_id,
     COALESCE(student_classes.name, '') AS class_name,
     COALESCE(student_classes.level, '') AS class_level,
@@ -491,30 +497,31 @@ ORDER BY student_classes.requested_at DESC NULLS LAST,
 `
 
 type ReadStudentNotebookRow struct {
-	FirstName        string
-	LastName         string
-	Phone            string
-	Email            string
-	BirthDate        string
-	ClassID          pgtype.UUID
-	ClassName        string
-	ClassLevel       string
-	SchoolName       string
-	MembershipStatus string
-	SubjectID        pgtype.UUID
-	Subject          string
-	Teacher          string
-	ChapterID        pgtype.UUID
-	ChapterTitle     string
-	Weekday          pgtype.Int2
-	ScheduledOn      pgtype.Date
-	PartID           pgtype.UUID
-	PartTitle        string
-	PartCompleted    pgtype.Bool
-	CourseID         string
-	CourseTitle      string
-	CourseContent    string
-	CourseSummary    string
+	FirstName            string
+	LastName             string
+	Phone                string
+	Email                string
+	BirthDate            string
+	HasPendingMembership bool
+	ClassID              pgtype.UUID
+	ClassName            string
+	ClassLevel           string
+	SchoolName           string
+	MembershipStatus     string
+	SubjectID            pgtype.UUID
+	Subject              string
+	Teacher              string
+	ChapterID            pgtype.UUID
+	ChapterTitle         string
+	Weekday              pgtype.Int2
+	ScheduledOn          pgtype.Date
+	PartID               pgtype.UUID
+	PartTitle            string
+	PartCompleted        pgtype.Bool
+	CourseID             string
+	CourseTitle          string
+	CourseContent        string
+	CourseSummary        string
 }
 
 func (q *Queries) ReadStudentNotebook(ctx context.Context, studentUserID pgtype.UUID) ([]ReadStudentNotebookRow, error) {
@@ -532,6 +539,7 @@ func (q *Queries) ReadStudentNotebook(ctx context.Context, studentUserID pgtype.
 			&i.Phone,
 			&i.Email,
 			&i.BirthDate,
+			&i.HasPendingMembership,
 			&i.ClassID,
 			&i.ClassName,
 			&i.ClassLevel,

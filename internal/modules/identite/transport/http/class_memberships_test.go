@@ -98,7 +98,7 @@ func (s *classJoinDeciderStub) Execute(
 func TestClassJoinHTTPRattacheEtRenseigneLaClasse(t *testing.T) {
 	expiresAt := time.Now().UTC().Add(7 * 24 * time.Hour).Truncate(time.Second)
 	service := &classJoinerStub{result: application.ClassJoinResult{
-		Status:      application.ClassMembershipPending,
+		Status:      application.ClassMembershipActive,
 		AccessToken: "test-student-access-token",
 		ExpiresAt:   expiresAt,
 		Class: application.ClassSummary{
@@ -142,7 +142,7 @@ func TestClassJoinHTTPRattacheEtRenseigneLaClasse(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatalf("réponse illisible: %v", err)
 	}
-	if body.Status != application.ClassMembershipPending ||
+	if body.Status != application.ClassMembershipActive ||
 		body.AccessToken != "test-student-access-token" ||
 		body.TokenType != "Bearer" ||
 		!body.ExpiresAt.Equal(expiresAt) ||
@@ -201,7 +201,7 @@ func TestClassJoinHTTPAcceptsAuthenticatedStudentSession(t *testing.T) {
 
 	var body struct {
 		Status string `json:"status"`
-		Class  struct {
+		Class  *struct {
 			Name string `json:"name"`
 		} `json:"class"`
 		AccessToken string `json:"access_token"`
@@ -215,7 +215,7 @@ func TestClassJoinHTTPAcceptsAuthenticatedStudentSession(t *testing.T) {
 		service.sessionPrincipal.UserID() != principal.UserID() ||
 		service.code != "AB3D-7K9M" ||
 		body.Status != application.ClassMembershipPending ||
-		body.Class.Name != "3e B" ||
+		body.Class != nil ||
 		body.AccessToken != "" {
 		t.Fatalf("rattachement par session inattendu: %d %s", response.Code, response.Body.String())
 	}
@@ -247,8 +247,9 @@ func TestClassJoinHTTPUsesJoinTokenWhenBearerIsNotASession(t *testing.T) {
 	if response.Code != stdhttp.StatusCreated ||
 		authenticator.token != "one-time-join-token" ||
 		service.calls != 1 ||
-		service.token != "one-time-join-token" {
-		t.Fatalf("rattachement immédiat par jeton inattendu: %d %s", response.Code, response.Body.String())
+		service.token != "one-time-join-token" ||
+		strings.Contains(response.Body.String(), `"class"`) {
+		t.Fatalf("demande par jeton de rattachement inattendue: %d %s", response.Code, response.Body.String())
 	}
 }
 

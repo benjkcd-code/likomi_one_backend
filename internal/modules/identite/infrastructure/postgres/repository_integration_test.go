@@ -404,24 +404,19 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		notebookClassID, createdUserID.String()); restoreErr != nil {
 		t.Fatalf("rétablir l'adhésion active de l'élève: %v", restoreErr)
 	}
-	if err != nil || len(pendingStudentToday.SyllabusItems) != 2 ||
-		pendingStudentToday.SyllabusItems[1].ID != overdueChapterID ||
-		!pendingStudentToday.SyllabusItems[1].Overdue {
-		t.Fatalf("chapitres du cahier en attente absents du jour élève: %+v, erreur=%v",
+	if err != nil || len(pendingStudentToday.Lessons) != 0 ||
+		len(pendingStudentToday.SyllabusItems) != 0 {
+		t.Fatalf("données de la classe pending visibles dans le tableau élève: %+v, erreur=%v",
 			pendingStudentToday.SyllabusItems, err)
-	}
-	var pendingMathSubject *application.StudentNotebookSubject
-	for index := range pendingNotebook.Subjects {
-		if pendingNotebook.Subjects[index].ID == notebookSubjectID {
-			pendingMathSubject = &pendingNotebook.Subjects[index]
-			break
-		}
 	}
 	if notebookErr != nil ||
 		pendingNotebook.Access != application.StudentNotebookAccessFull ||
-		pendingMathSubject == nil ||
-		len(pendingMathSubject.Chapters[0].Courses) != 0 {
-		t.Fatalf("cours visible avant approbation inattendu: %+v, erreur=%v",
+		pendingNotebook.ClassName != "4e A" ||
+		len(pendingNotebook.Classes) != 1 ||
+		pendingNotebook.Classes[0].ID != secondNotebookClassID ||
+		len(pendingNotebook.Subjects) != 1 ||
+		pendingNotebook.Subjects[0].ID != secondNotebookSubjectID {
+		t.Fatalf("données de la classe pending visibles dans le cahier élève: %+v, erreur=%v",
 			pendingNotebook, notebookErr)
 	}
 	teacherDashboard, err := repository.ReadTeacherDashboard(ctx, createdUserID, today)
@@ -543,6 +538,17 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	if err != nil || joinOutcome.Status != application.ClassMembershipPending {
 		t.Fatalf("demande de rattachement = %+v, erreur=%v", joinOutcome, err)
 	}
+	pendingNotebook, err = repository.ReadStudentNotebook(ctx, joinStudentID)
+	if err != nil ||
+		pendingNotebook.Access != application.StudentNotebookAccessAwaitingTeacher ||
+		pendingNotebook.ClassName != "" ||
+		pendingNotebook.ClassLevel != "" ||
+		pendingNotebook.SchoolName != "" ||
+		len(pendingNotebook.Classes) != 0 ||
+		len(pendingNotebook.Subjects) != 0 {
+		t.Fatalf("une adhésion pending ne doit exposer aucune donnée de classe: %+v, erreur=%v",
+			pendingNotebook, err)
+	}
 	joinRequests, err := repository.ListClassJoinRequests(ctx, teacherID, approvalClassID)
 	if err != nil || len(joinRequests) != 1 ||
 		joinRequests[0].StudentID != joinStudentID.String() {
@@ -556,6 +562,15 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		ctx, teacherID, approvalClassID, joinStudentID.String(), application.ClassMembershipActive,
 	); err != nil {
 		t.Fatalf("le professeur doit pouvoir approuver la demande: %v", err)
+	}
+	approvedNotebook, err := repository.ReadStudentNotebook(ctx, joinStudentID)
+	if err != nil ||
+		approvedNotebook.Access != application.StudentNotebookAccessFull ||
+		approvedNotebook.ClassName != "Classe à approuver" ||
+		len(approvedNotebook.Classes) != 1 ||
+		len(approvedNotebook.Subjects) != 0 {
+		t.Fatalf("l'approbation doit ouvrir l'accès à la classe: %+v, erreur=%v",
+			approvedNotebook, err)
 	}
 	activeStudents, err = repository.ReadClassStudents(ctx, teacherID, approvalClassID)
 	if err != nil || len(activeStudents) != 1 ||

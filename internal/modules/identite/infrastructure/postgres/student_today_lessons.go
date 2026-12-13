@@ -151,7 +151,7 @@ func (r *Repository) ReadStudentTodayLessons(
 			FROM class_memberships
 			JOIN classes ON classes.id = class_memberships.class_id
 			WHERE class_memberships.student_user_id = $1
-			  AND class_memberships.status IN ('active', 'pending')
+			  AND class_memberships.status = 'active'
 			  AND classes.closed_at IS NULL
 		)
 		SELECT

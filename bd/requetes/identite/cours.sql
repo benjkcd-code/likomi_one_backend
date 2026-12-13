@@ -89,7 +89,7 @@ WITH student_classes AS (
     FROM class_memberships
     JOIN classes ON classes.id = class_memberships.class_id
     WHERE class_memberships.student_user_id = sqlc.arg('student_user_id')
-      AND class_memberships.status IN ('active', 'pending')
+      AND class_memberships.status = 'active'
 )
 SELECT
     student.first_name,
@@ -97,6 +97,12 @@ SELECT
     COALESCE(student.phone, '') AS phone,
     COALESCE(student.email, '') AS email,
     COALESCE(to_char(student.birth_date, 'YYYY-MM-DD'), '')::text AS birth_date,
+    EXISTS (
+        SELECT 1
+        FROM class_memberships AS pending_memberships
+        WHERE pending_memberships.student_user_id = student.id
+          AND pending_memberships.status = 'pending'
+    ) AS has_pending_membership,
     student_classes.id AS class_id,
     COALESCE(student_classes.name, '') AS class_name,
     COALESCE(student_classes.level, '') AS class_level,

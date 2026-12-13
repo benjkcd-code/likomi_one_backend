@@ -469,18 +469,19 @@ paths:
                   description: Code à 8 caractères, avec ou sans tiret.
       responses:
         "201":
-          description: La demande de rattachement est créée ou l'adhésion active est confirmée.
+          description: La demande reste en attente sans divulguer les données de classe; la classe est renvoyée si l'adhésion est déjà active.
           content:
             application/json:
               schema:
                 type: object
-                required: [status, class]
+                required: [status]
                 properties:
                   status:
                     type: string
                     enum: [pending, active]
                   class:
                     type: object
+                    description: Présente uniquement si l'adhésion est active.
                     required: [id, name, level, school_name]
                     properties:
                       id:
@@ -2229,11 +2230,10 @@ paths:
     get:
       summary: Charge le cahier de l'élève connecté
       description: >
-        Renvoie le nom de la classe la plus récemment rejointe, ses matières,
-        les chapitres et sous-chapitres enregistrés par les professeurs. Pour
-        une adhésion active, les cours attachés aux chapitres sont également
-        renvoyés avec leur contenu et leur résumé. Une adhésion en attente est
-        signalée par access=awaiting_teacher et n'expose pas ces cours.
+        Renvoie uniquement les données des classes où l'adhésion de l'élève
+        est active. Si l'élève n'a qu'une demande en attente, aucun nom, école,
+        matière, chapitre, cours ou autre donnée de classe n'est renvoyé :
+        seule la valeur access=awaiting_teacher l'indique.
       operationId: readStudentNotebook
       security:
         - bearerAuth: []
@@ -2251,10 +2251,10 @@ paths:
                     description: Date locale de Brazzaville, format court français.
                   class_name:
                     type: string
-                    description: Nom de la classe la plus récemment rejointe, vide sans adhésion.
+                    description: Nom de la classe active la plus récemment rejointe; vide si aucune adhésion active.
                   classes:
                     type: array
-                    description: Classes actives ou en attente rattachées à l'élève.
+                    description: Classes actives uniquement; vide si l'élève n'a aucune adhésion active.
                     items:
                       type: object
                       required: [id, name, level, school_name, access]
@@ -2270,7 +2270,7 @@ paths:
                           type: string
                         access:
                           type: string
-                          enum: [full, awaiting_teacher]
+                          const: full
                   access:
                     type: string
                     enum: [full, awaiting_teacher]
