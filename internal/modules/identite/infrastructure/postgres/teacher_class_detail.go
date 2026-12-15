@@ -87,6 +87,31 @@ func (r *Repository) ReadTeacherClassDetail(
 			ScheduleConfigured: matiere.ScheduleConfigured,
 		})
 	}
+	noteRows, err := r.pool.Query(ctx, `
+		SELECT class_subject_notes.class_subject_id::text, class_subject_notes.content
+		FROM class_subject_notes
+		JOIN class_subjects
+		  ON class_subjects.id = class_subject_notes.class_subject_id
+		WHERE class_subjects.class_id = $1
+	`, classUUID)
+	if err != nil {
+		return application.ClassDetailRecord{}, fmt.Errorf("lire les notes des matières de la classe: %w", err)
+	}
+	defer noteRows.Close()
+	notesBySubject := make(map[string]string)
+	for noteRows.Next() {
+		var subjectID, note string
+		if err := noteRows.Scan(&subjectID, &note); err != nil {
+			return application.ClassDetailRecord{}, fmt.Errorf("lire une note de matière: %w", err)
+		}
+		notesBySubject[subjectID] = note
+	}
+	if err := noteRows.Err(); err != nil {
+		return application.ClassDetailRecord{}, fmt.Errorf("parcourir les notes des matières: %w", err)
+	}
+	for index := range record.Subjects {
+		record.Subjects[index].Note = notesBySubject[record.Subjects[index].ID]
+	}
 
 	chapters, err := r.queries.ListClassSyllabusChapters(ctx, classUUID)
 	if err != nil {

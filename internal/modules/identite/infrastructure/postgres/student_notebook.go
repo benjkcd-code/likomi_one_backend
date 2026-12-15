@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/amarie/likomi-one-backend/internal/modules/identite/application"
 	domaine "github.com/amarie/likomi-one-backend/internal/modules/identite/domain"
@@ -141,12 +142,13 @@ func (r *Repository) ReadStudentNotebook(
 			notebook.Subjects[subjectIndex].Chapters = append(
 				notebook.Subjects[subjectIndex].Chapters,
 				application.StudentNotebookChapter{
-					Title:                row.ChapterTitle,
-					Weekday:              weekdayOptionnel(row.Weekday),
-					ScheduledOn:          dateOptionnelle(row.ScheduledOn),
-					Subchapters:          []string{},
-					CompletedSubchapters: []string{},
-					Courses:              []application.StudentNotebookCourse{},
+					Title:                    row.ChapterTitle,
+					Weekday:                  weekdayOptionnel(row.Weekday),
+					ScheduledOn:              dateOptionnelle(row.ScheduledOn),
+					Subchapters:              []string{},
+					CompletedSubchapters:     []string{},
+					CompletedSubchapterDates: map[string]time.Time{},
+					Courses:                  []application.StudentNotebookCourse{},
 				},
 			)
 		}
@@ -158,6 +160,9 @@ func (r *Repository) ReadStudentNotebook(
 					chapter.CompletedSubchapters,
 					row.PartTitle,
 				)
+				if row.PartCompletedOn.Valid {
+					chapter.CompletedSubchapterDates[row.PartTitle] = row.PartCompletedOn.Time
+				}
 			}
 		}
 		if row.CourseID != "" {

@@ -283,6 +283,28 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("composer les endpoints des notes libres de l'élève: %w", err)
 	}
+	saveTeacherClassSubjectNote, err := identiteapplication.NewSaveTeacherClassSubjectNote(repository)
+	if err != nil {
+		return nil, fmt.Errorf("composer l'enregistrement des notes de matière: %w", err)
+	}
+	saveTeacherClassSubjectNoteHandler, err := identitehttp.NewTeacherClassSubjectNoteHandler(
+		saveTeacherClassSubjectNote,
+		dependances.Journal,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("composer l'endpoint des notes de matière: %w", err)
+	}
+	listStudentSharedClassSubjectNotes, err := identiteapplication.NewListStudentSharedClassSubjectNotes(repository)
+	if err != nil {
+		return nil, fmt.Errorf("composer la lecture des notes de matière partagées: %w", err)
+	}
+	listStudentSharedClassSubjectNotesHandler, err := identitehttp.NewStudentSharedClassSubjectNotesHandler(
+		listStudentSharedClassSubjectNotes,
+		dependances.Journal,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("composer l'endpoint des notes de matière partagées: %w", err)
+	}
 	setStudentHomeworkStatus, err := identiteapplication.NewSetStudentHomeworkStatus(repository)
 	if err != nil {
 		return nil, fmt.Errorf("composer la mise à jour des devoirs élève: %w", err)
@@ -793,6 +815,10 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 		requireSession(http.HandlerFunc(readStudentNotebookHandler)).ServeHTTP,
 	)
 	handler.Get(
+		"/api/v1/students/me/shared-class-notes",
+		requireSession(listStudentSharedClassSubjectNotesHandler).ServeHTTP,
+	)
+	handler.Get(
 		"/api/v1/students/me/schedule",
 		requireSession(http.HandlerFunc(listStudentScheduleHandler)).ServeHTTP,
 	)
@@ -940,6 +966,10 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	handler.Put(
 		"/api/v1/teachers/classes/{classId}/subjects/{subjectId}/syllabus",
 		requireSession(http.HandlerFunc(saveClassSyllabusHandler)).ServeHTTP,
+	)
+	handler.Put(
+		"/api/v1/teachers/classes/{classId}/subjects/{subjectId}/note",
+		requireSession(saveTeacherClassSubjectNoteHandler).ServeHTTP,
 	)
 	handler.Post(
 		"/api/v1/teachers/classes/{classId}/join-code",

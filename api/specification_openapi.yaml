@@ -1403,6 +1403,74 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/subjects/{subjectId}/note:
+    put:
+      summary: Enregistre la note partagée d'une matière
+      description: >
+        La note est visible par les élèves activement rattachés à la classe.
+        Une chaîne vide efface la note. Le professeur doit gérer la classe ou
+        être affecté à la matière.
+      operationId: saveTeacherClassSubjectNote
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subjectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [content]
+              properties:
+                content:
+                  type: string
+                  maxLength: 4000
+      responses:
+        "204":
+          description: La note partagée a été enregistrée.
+        "400":
+          description: Le contenu ou les identifiants sont invalides.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La matière est introuvable ou inaccessible par ce professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: L'enregistrement de la note a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
   /teachers/classes/{classId}/documents/files:
     post:
       summary: Ajoute un fichier au sac d'une classe pendant sa création
@@ -2318,6 +2386,7 @@ paths:
                               - scheduled_on
                               - subchapters
                               - completed_subchapters
+                              - completed_subchapter_dates
                               - courses
                             properties:
                               title:
@@ -2338,6 +2407,12 @@ paths:
                                 type: array
                                 items:
                                   type: string
+                              completed_subchapter_dates:
+                                type: object
+                                description: Date de réalisation de chaque sous-chapitre terminé, par titre.
+                                additionalProperties:
+                                  type: string
+                                  format: date
                               courses:
                                 type: array
                                 items:
@@ -2596,6 +2671,40 @@ paths:
                 $ref: "#/components/schemas/ErreurAPI"
         "404":
           description: Le devoir n'existe pas dans une classe active de l'élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/shared-class-notes:
+    get:
+      summary: Liste les notes partagées des matières des classes de l'élève
+      description: >
+        Seules les matières des classes où l'élève est activement rattaché sont
+        renvoyées. Les notes sont triées de la plus récente à la plus ancienne.
+      operationId: listStudentSharedClassSubjectNotes
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Les notes partagées accessibles à l'élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListeNotesMatieresPartageesEleve"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La lecture des notes partagées a échoué.
           content:
             application/json:
               schema:
@@ -4290,7 +4399,7 @@ components:
           description: Chaîne vide lorsque la séance n'a pas de salle.
     DetailClasseMatiere:
       type: object
-      required: [id, name, teacher, annual_hours, chapters, slots]
+      required: [id, name, teacher, note, annual_hours, chapters, slots]
       properties:
         id:
           type: string
@@ -4300,6 +4409,9 @@ components:
         teacher:
           type: string
           description: Chaîne vide lorsque la matière n'a pas d'enseignant affecté.
+        note:
+          type: string
+          description: Note partagée avec les élèves de la classe.
         annual_hours:
           type: integer
           nullable: true
@@ -4850,6 +4962,7 @@ components:
         - chapter_title
         - subtitles
         - completed_subtitles
+        - completed_subtitles_on
         - class_name
         - subject_name
         - school_name
@@ -4872,6 +4985,12 @@ components:
           type: array
           items:
             type: string
+        completed_subtitles_on:
+          type: object
+          description: Date de réalisation de chaque sous-titre terminé, par titre.
+          additionalProperties:
+            type: string
+            format: date
         class_name:
           type: string
         subject_name:
@@ -5090,6 +5209,35 @@ components:
       properties:
         done:
           type: boolean
+    ListeNotesMatieresPartageesEleve:
+      type: object
+      required: [notes]
+      properties:
+        notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/NoteMatierePartageeEleve"
+    NoteMatierePartageeEleve:
+      type: object
+      required: [class_subject_id, class_id, class_name, subject, teacher, content, updated_at]
+      properties:
+        class_subject_id:
+          type: string
+          format: uuid
+        class_id:
+          type: string
+          format: uuid
+        class_name:
+          type: string
+        subject:
+          type: string
+        teacher:
+          type: string
+        content:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
     ListeNotesLibresEleve:
       type: object
       required: [notes]

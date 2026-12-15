@@ -13,10 +13,10 @@ import (
 )
 
 type studentTodayLessonsListerStub struct {
-	day     time.Time
-	data    application.StudentTodayLessonsData
-	err     error
-	calls   int
+	day   time.Time
+	data  application.StudentTodayLessonsData
+	err   error
+	calls int
 }
 
 func (s *studentTodayLessonsListerStub) Execute(
@@ -50,12 +50,15 @@ func TestStudentTodayLessonsHTTPReturnsScheduledLessonFields(t *testing.T) {
 				ChapterNumber:      3,
 				ChapterTitle:       "Logarithme",
 				Subtitles:          []string{"1.3 Remarque"},
-				CompletedSubtitles: []string{},
-				ClassName:          "3e B",
-				SubjectName:        "Mathématiques",
-				SchoolName:         "Lycée test",
-				ScheduledOn:        time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC),
-				Overdue:            true,
+				CompletedSubtitles: []string{"1.3 Remarque"},
+				CompletedSubtitlesOn: map[string]time.Time{
+					"1.3 Remarque": time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC),
+				},
+				ClassName:   "3e B",
+				SubjectName: "Mathématiques",
+				SchoolName:  "Lycée test",
+				ScheduledOn: time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC),
+				Overdue:     true,
 			}},
 		},
 	}
@@ -89,6 +92,7 @@ func TestStudentTodayLessonsHTTPReturnsScheduledLessonFields(t *testing.T) {
 		`"chapter_number":3`,
 		`"chapter_title":"Logarithme"`,
 		`"subtitles":["1.3 Remarque"]`,
+		`"completed_subtitles_on":{"1.3 Remarque":"2026-11-20"}`,
 		`"scheduled_on":"2026-11-21"`,
 		`"overdue":true`,
 	} {

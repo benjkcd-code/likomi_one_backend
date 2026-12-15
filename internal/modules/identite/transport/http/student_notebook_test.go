@@ -60,6 +60,9 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 				ScheduledOn:          &scheduledOn,
 				Subchapters:          []string{"Définition"},
 				CompletedSubchapters: []string{"Définition"},
+				CompletedSubchapterDates: map[string]time.Time{
+					"Définition": time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC),
+				},
 				Courses: []application.StudentNotebookCourse{{
 					ID:      "course-1",
 					Title:   "Cours sur les fonctions affines",
@@ -109,12 +112,13 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 			Subject   string `json:"subject"`
 			Teacher   string `json:"teacher"`
 			Chapters  []struct {
-				Title                string   `json:"title"`
-				Weekday              *int16   `json:"weekday"`
-				ScheduledOn          *string  `json:"scheduled_on"`
-				Subchapters          []string `json:"subchapters"`
-				CompletedSubchapters []string `json:"completed_subchapters"`
-				Courses              []struct {
+				Title                    string            `json:"title"`
+				Weekday                  *int16            `json:"weekday"`
+				ScheduledOn              *string           `json:"scheduled_on"`
+				Subchapters              []string          `json:"subchapters"`
+				CompletedSubchapters     []string          `json:"completed_subchapters"`
+				CompletedSubchapterDates map[string]string `json:"completed_subchapter_dates"`
+				Courses                  []struct {
 					ID      string `json:"id"`
 					Title   string `json:"title"`
 					Content string `json:"content"`
@@ -158,6 +162,7 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 		body.Subjects[0].Chapters[0].Subchapters[0] != "Définition" ||
 		len(body.Subjects[0].Chapters[0].CompletedSubchapters) != 1 ||
 		body.Subjects[0].Chapters[0].CompletedSubchapters[0] != "Définition" ||
+		body.Subjects[0].Chapters[0].CompletedSubchapterDates["Définition"] != "2026-11-25" ||
 		len(body.Subjects[0].Chapters[0].Courses) != 1 ||
 		body.Subjects[0].Chapters[0].Courses[0].ID != "course-1" ||
 		body.Subjects[0].Chapters[0].Courses[0].Summary != "Forme f(x) = ax + b." {

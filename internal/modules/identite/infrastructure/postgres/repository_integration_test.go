@@ -265,8 +265,8 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		t.Fatalf("créer le chapitre du cahier élève: %v", err)
 	}
 	if _, err := testPool.Exec(ctx, `
-			INSERT INTO syllabus_parts (id, chapter_id, title, sort_order, is_completed)
-			VALUES ($1, $2, 'Définition', 0, true)`,
+			INSERT INTO syllabus_parts (id, chapter_id, title, sort_order, is_completed, completed_on)
+			VALUES ($1, $2, 'Définition', 0, true, '2026-11-20')`,
 		notebookPartID, notebookChapterID); err != nil {
 		t.Fatalf("créer le sous-chapitre du cahier élève: %v", err)
 	}
@@ -355,6 +355,7 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		mathSubject.Chapters[0].Subchapters[0] != "Définition" ||
 		len(mathSubject.Chapters[0].CompletedSubchapters) != 1 ||
 		mathSubject.Chapters[0].CompletedSubchapters[0] != "Définition" ||
+		mathSubject.Chapters[0].CompletedSubchapterDates["Définition"].Format("2006-01-02") != "2026-11-20" ||
 		len(mathSubject.Chapters[0].Courses) != 1 ||
 		mathSubject.Chapters[0].Courses[0].ID != notebookCourseID ||
 		mathSubject.Chapters[0].Courses[0].Summary != "Forme f(x) = ax + b." ||
@@ -381,6 +382,7 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	if len(studentToday.SyllabusItems) != 2 ||
 		studentToday.SyllabusItems[0].ID != notebookChapterID ||
 		studentToday.SyllabusItems[0].Overdue ||
+		studentToday.SyllabusItems[0].CompletedSubtitlesOn["Définition"].Format("2006-01-02") != "2026-11-20" ||
 		studentToday.SyllabusItems[1].ID != overdueChapterID ||
 		!studentToday.SyllabusItems[1].Overdue ||
 		studentToday.SyllabusItems[1].ScheduledOn.Format("2006-01-02") != "2026-11-15" ||

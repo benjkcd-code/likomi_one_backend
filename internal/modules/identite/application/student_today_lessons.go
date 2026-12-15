@@ -21,16 +21,17 @@ type StudentTodayLesson struct {
 }
 
 type StudentTodaySyllabusItem struct {
-	ID                 string
-	ChapterNumber      int32
-	ChapterTitle       string
-	Subtitles          []string
-	CompletedSubtitles []string
-	ClassName          string
-	SubjectName        string
-	SchoolName         string
-	ScheduledOn        time.Time
-	Overdue            bool
+	ID                   string
+	ChapterNumber        int32
+	ChapterTitle         string
+	Subtitles            []string
+	CompletedSubtitles   []string
+	CompletedSubtitlesOn map[string]time.Time
+	ClassName            string
+	SubjectName          string
+	SchoolName           string
+	ScheduledOn          time.Time
+	Overdue              bool
 }
 
 type StudentTodayLessonsData struct {

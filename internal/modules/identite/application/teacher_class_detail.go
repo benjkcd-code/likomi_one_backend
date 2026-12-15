@@ -45,6 +45,7 @@ type ClassSubjectDetail struct {
 	ID                 string
 	Name               string
 	Teacher            string
+	Note               string
 	AnnualHours        *int
 	ScheduleConfigured bool
 	Chapters           []ClassChapterDetail
@@ -117,6 +118,7 @@ type SubjectRecord struct {
 	ID                 string
 	Name               string
 	TeacherName        string
+	Note               string
 	AnnualHours        *int
 	ScheduleConfigured bool
 }
@@ -377,6 +379,7 @@ func construitDetail(record ClassDetailRecord) TeacherClassDetail {
 			ID:                 matiere.ID,
 			Name:               matiere.Name,
 			Teacher:            enseignant,
+			Note:               matiere.Note,
 			AnnualHours:        matiere.AnnualHours,
 			ScheduleConfigured: matiere.ScheduleConfigured,
 			Chapters:           chapitres,

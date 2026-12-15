@@ -47,6 +47,7 @@ type classSubjectDetailResponse struct {
 	ID          string                 `json:"id"`
 	Name        string                 `json:"name"`
 	Teacher     string                 `json:"teacher"`
+	Note        string                 `json:"note"`
 	AnnualHours *int                   `json:"annual_hours"`
 	Chapters    []classChapterResponse `json:"chapters"`
 	Slots       []classSlotResponse    `json:"slots"`
@@ -148,6 +149,7 @@ func teacherClassDetailResponseFrom(detail application.TeacherClassDetail) teach
 			ID:          matiere.ID,
 			Name:        matiere.Name,
 			Teacher:     matiere.Teacher,
+			Note:        matiere.Note,
 			AnnualHours: matiere.AnnualHours,
 			Chapters:    make([]classChapterResponse, 0, len(matiere.Chapters)),
 			Slots:       make([]classSlotResponse, 0, len(matiere.Slots)),

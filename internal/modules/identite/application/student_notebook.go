@@ -31,12 +31,13 @@ type StudentNotebookClass struct {
 }
 
 type StudentNotebookChapter struct {
-	Title                string
-	Weekday              *int16
-	ScheduledOn          *time.Time
-	Subchapters          []string
-	CompletedSubchapters []string
-	Courses              []StudentNotebookCourse
+	Title                    string
+	Weekday                  *int16
+	ScheduledOn              *time.Time
+	Subchapters              []string
+	CompletedSubchapters     []string
+	CompletedSubchapterDates map[string]time.Time
+	Courses                  []StudentNotebookCourse
 }
 
 type StudentNotebookCourse struct {
@@ -112,6 +113,9 @@ func (uc *ReadStudentNotebook) Execute(
 			}
 			if notebook.Subjects[subjectIndex].Chapters[chapterIndex].CompletedSubchapters == nil {
 				notebook.Subjects[subjectIndex].Chapters[chapterIndex].CompletedSubchapters = []string{}
+			}
+			if notebook.Subjects[subjectIndex].Chapters[chapterIndex].CompletedSubchapterDates == nil {
+				notebook.Subjects[subjectIndex].Chapters[chapterIndex].CompletedSubchapterDates = map[string]time.Time{}
 			}
 			if notebook.Subjects[subjectIndex].Chapters[chapterIndex].Courses == nil {
 				notebook.Subjects[subjectIndex].Chapters[chapterIndex].Courses = []StudentNotebookCourse{}

@@ -51,6 +51,7 @@ func TestTeacherClassDetailHTTPRendLeDetailComplet(t *testing.T) {
 			ID:      "matiere-1",
 			Name:    "Mathématiques",
 			Teacher: "Ada Lovelace",
+			Note:    "À réviser",
 			Chapters: []application.ClassChapterDetail{
 				{
 					ID:        "chapitre-1",
@@ -113,6 +114,9 @@ func TestTeacherClassDetailHTTPRendLeDetailComplet(t *testing.T) {
 	matiere := subjects[0].(map[string]any)
 	if matiere["teacher"] != "Ada Lovelace" {
 		t.Fatalf("enseignant inattendu: %v", matiere["teacher"])
+	}
+	if matiere["note"] != "À réviser" {
+		t.Fatalf("note partagée inattendue: %v", matiere["note"])
 	}
 	if len(matiere["chapters"].([]any)) != 1 || len(matiere["slots"].([]any)) != 1 {
 		t.Fatalf("programme ou créneaux inattendus: %+v", matiere)

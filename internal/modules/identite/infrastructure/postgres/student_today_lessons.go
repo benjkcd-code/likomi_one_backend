@@ -164,7 +164,8 @@ func (r *Repository) ReadStudentTodayLessons(
 			COALESCE(syllabus_chapters.scheduled_on, $2::date),
 			(syllabus_chapters.scheduled_on < $2::date) AS overdue,
 			syllabus_parts.title,
-			syllabus_parts.is_completed
+			syllabus_parts.is_completed,
+			syllabus_parts.completed_on
 		FROM student_classes
 		JOIN classes ON classes.id = student_classes.class_id
 		JOIN class_subjects ON class_subjects.class_id = classes.id
@@ -210,6 +211,7 @@ func (r *Repository) ReadStudentTodayLessons(
 		var overdue bool
 		var subtitle pgtype.Text
 		var completed pgtype.Bool
+		var completedOn pgtype.Date
 		if err := syllabusRows.Scan(
 			&chapterID,
 			&className,
@@ -221,6 +223,7 @@ func (r *Repository) ReadStudentTodayLessons(
 			&overdue,
 			&subtitle,
 			&completed,
+			&completedOn,
 		); err != nil {
 			return application.StudentTodayLessonsData{}, fmt.Errorf("lire un chapitre du tableau de bord élève: %w", err)
 		}
@@ -233,16 +236,17 @@ func (r *Repository) ReadStudentTodayLessons(
 			index = len(data.SyllabusItems)
 			itemIndexes[id] = index
 			data.SyllabusItems = append(data.SyllabusItems, application.StudentTodaySyllabusItem{
-				ID:                 id,
-				ChapterNumber:      chapterNumber,
-				ChapterTitle:       chapterTitle,
-				Subtitles:          []string{},
-				CompletedSubtitles: []string{},
-				ClassName:          className,
-				SubjectName:        subjectName,
-				SchoolName:         schoolName,
-				ScheduledOn:        scheduledOn,
-				Overdue:            overdue,
+				ID:                   id,
+				ChapterNumber:        chapterNumber,
+				ChapterTitle:         chapterTitle,
+				Subtitles:            []string{},
+				CompletedSubtitles:   []string{},
+				CompletedSubtitlesOn: map[string]time.Time{},
+				ClassName:            className,
+				SubjectName:          subjectName,
+				SchoolName:           schoolName,
+				ScheduledOn:          scheduledOn,
+				Overdue:              overdue,
 			})
 		}
 		if subtitle.Valid {
@@ -250,6 +254,9 @@ func (r *Repository) ReadStudentTodayLessons(
 			item.Subtitles = append(item.Subtitles, subtitle.String)
 			if completed.Valid && completed.Bool {
 				item.CompletedSubtitles = append(item.CompletedSubtitles, subtitle.String)
+				if completedOn.Valid {
+					item.CompletedSubtitlesOn[subtitle.String] = completedOn.Time
+				}
 			}
 		}
 	}

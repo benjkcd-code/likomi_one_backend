@@ -860,14 +860,15 @@ type SyllabusPart struct {
 }
 
 type TeacherClassDocumentSharingSetting struct {
-	ClassID        pgtype.UUID
-	TeacherUserID  pgtype.UUID
-	SubjectID      pgtype.UUID
-	Message        string
-	TargetStudents bool
-	TargetParents  bool
-	DurationHours  int32
-	UpdatedAt      pgtype.Timestamptz
+	ClassID          pgtype.UUID
+	TeacherUserID    pgtype.UUID
+	SubjectID        pgtype.UUID
+	Message          string
+	TargetStudentIds []pgtype.UUID
+	TargetStudents   bool
+	TargetParents    bool
+	DurationHours    pgtype.Int4
+	UpdatedAt        pgtype.Timestamptz
 }
 
 type TeacherLoginCode struct {

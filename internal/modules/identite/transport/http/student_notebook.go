@@ -33,12 +33,13 @@ type studentNotebookClassResponse struct {
 }
 
 type studentNotebookChapterResponse struct {
-	Title                string                          `json:"title"`
-	Weekday              *int16                          `json:"weekday"`
-	ScheduledOn          *string                         `json:"scheduled_on"`
-	Subchapters          []string                        `json:"subchapters"`
-	CompletedSubchapters []string                        `json:"completed_subchapters"`
-	Courses              []studentNotebookCourseResponse `json:"courses"`
+	Title                    string                          `json:"title"`
+	Weekday                  *int16                          `json:"weekday"`
+	ScheduledOn              *string                         `json:"scheduled_on"`
+	Subchapters              []string                        `json:"subchapters"`
+	CompletedSubchapters     []string                        `json:"completed_subchapters"`
+	CompletedSubchapterDates map[string]string               `json:"completed_subchapter_dates"`
+	Courses                  []studentNotebookCourseResponse `json:"courses"`
 }
 
 type studentNotebookCourseResponse struct {
@@ -130,18 +131,23 @@ func NewStudentNotebookHandler(
 				subchapters = append(subchapters, chapter.Subchapters...)
 				completedSubchapters := make([]string, 0, len(chapter.CompletedSubchapters))
 				completedSubchapters = append(completedSubchapters, chapter.CompletedSubchapters...)
+				completedSubchapterDates := make(map[string]string, len(chapter.CompletedSubchapterDates))
+				for subtitle, date := range chapter.CompletedSubchapterDates {
+					completedSubchapterDates[subtitle] = date.Format("2006-01-02")
+				}
 				var scheduledOn *string
 				if chapter.ScheduledOn != nil {
 					formatted := chapter.ScheduledOn.Format("2006-01-02")
 					scheduledOn = &formatted
 				}
 				chapters = append(chapters, studentNotebookChapterResponse{
-					Title:                chapter.Title,
-					Weekday:              chapter.Weekday,
-					ScheduledOn:          scheduledOn,
-					Subchapters:          subchapters,
-					CompletedSubchapters: completedSubchapters,
-					Courses:              studentNotebookCoursesResponse(chapter.Courses),
+					Title:                    chapter.Title,
+					Weekday:                  chapter.Weekday,
+					ScheduledOn:              scheduledOn,
+					Subchapters:              subchapters,
+					CompletedSubchapters:     completedSubchapters,
+					CompletedSubchapterDates: completedSubchapterDates,
+					Courses:                  studentNotebookCoursesResponse(chapter.Courses),
 				})
 			}
 			response.Subjects = append(response.Subjects, studentNotebookSubjectResponse{

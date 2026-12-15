@@ -118,6 +118,7 @@ SELECT
     syllabus_parts.id AS part_id,
     COALESCE(syllabus_parts.title, '')::text AS part_title,
     syllabus_parts.is_completed AS part_completed,
+    syllabus_parts.completed_on AS part_completed_on,
     COALESCE(sac_documents.id::text, '')::text AS course_id,
     COALESCE(sac_documents.title, '')::text AS course_title,
     COALESCE(sac_documents.content, '')::text AS course_content,
