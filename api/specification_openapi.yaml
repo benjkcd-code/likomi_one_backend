@@ -2388,6 +2388,7 @@ paths:
                               - completed_subchapters
                               - completed_subchapter_dates
                               - courses
+                              - documents
                             properties:
                               title:
                                 type: string
@@ -2428,6 +2429,21 @@ paths:
                                       type: string
                                     summary:
                                       type: string
+                              documents:
+                                type: array
+                                items:
+                                  type: object
+                                  required: [id, title, file_name, mime_type]
+                                  properties:
+                                    id:
+                                      type: string
+                                      format: uuid
+                                    title:
+                                      type: string
+                                    file_name:
+                                      type: string
+                                    mime_type:
+                                      type: string
         "401":
           description: Une session Bearer valide est requise.
           content:
@@ -2442,6 +2458,67 @@ paths:
                 $ref: "#/components/schemas/ErreurAPI"
         "500":
           description: La lecture du cahier a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/chapters/{chapterId}/documents/{documentId}:
+    get:
+      summary: Ouvre un document attaché à un chapitre de l'élève
+      description: >
+        Le lien temporaire est accessible uniquement si l'élève a une adhésion
+        active à la classe et si le document appartient au chapitre demandé.
+        La réponse redirige vers le stockage privé.
+      operationId: openStudentChapterDocument
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: chapterId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "307":
+          description: Redirection vers une URL temporaire privée du document.
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Le document n'est pas attaché à un chapitre accessible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: Le stockage privé n'est pas disponible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: L'accès au document a échoué.
           content:
             application/json:
               schema:

@@ -373,6 +373,13 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("composer le sac du professeur: %w", err)
 	}
+	studentChapterDocumentHandler, err := identitehttp.NewStudentChapterDocumentLinkHandler(
+		sacService,
+		dependances.Journal,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("composer l'accès aux documents de chapitre élève: %w", err)
+	}
 	classSacDocumentsService, err := identiteapplication.NewClassSacDocumentsService(repository)
 	if err != nil {
 		return nil, fmt.Errorf("composer les documents de classe: %w", err)
@@ -813,6 +820,10 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	handler.Get(
 		"/api/v1/students/me/notebook",
 		requireSession(http.HandlerFunc(readStudentNotebookHandler)).ServeHTTP,
+	)
+	handler.Get(
+		"/api/v1/students/me/chapters/{chapterId}/documents/{documentId}",
+		requireSession(studentChapterDocumentHandler).ServeHTTP,
 	)
 	handler.Get(
 		"/api/v1/students/me/shared-class-notes",

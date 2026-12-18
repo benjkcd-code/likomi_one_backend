@@ -6,7 +6,10 @@ import (
 	"log/slog"
 	stdhttp "net/http"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/amarie/likomi-one-backend/internal/modules/identite/application"
 )
@@ -33,13 +36,14 @@ type studentNotebookClassResponse struct {
 }
 
 type studentNotebookChapterResponse struct {
-	Title                    string                          `json:"title"`
-	Weekday                  *int16                          `json:"weekday"`
-	ScheduledOn              *string                         `json:"scheduled_on"`
-	Subchapters              []string                        `json:"subchapters"`
-	CompletedSubchapters     []string                        `json:"completed_subchapters"`
-	CompletedSubchapterDates map[string]string               `json:"completed_subchapter_dates"`
-	Courses                  []studentNotebookCourseResponse `json:"courses"`
+	Title                    string                            `json:"title"`
+	Weekday                  *int16                            `json:"weekday"`
+	ScheduledOn              *string                           `json:"scheduled_on"`
+	Subchapters              []string                          `json:"subchapters"`
+	CompletedSubchapters     []string                          `json:"completed_subchapters"`
+	CompletedSubchapterDates map[string]string                 `json:"completed_subchapter_dates"`
+	Courses                  []studentNotebookCourseResponse   `json:"courses"`
+	Documents                []studentNotebookDocumentResponse `json:"documents"`
 }
 
 type studentNotebookCourseResponse struct {
@@ -47,6 +51,13 @@ type studentNotebookCourseResponse struct {
 	Title   string `json:"title"`
 	Content string `json:"content"`
 	Summary string `json:"summary"`
+}
+
+type studentNotebookDocumentResponse struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	FileName string `json:"file_name"`
+	MimeType string `json:"mime_type"`
 }
 
 type studentNotebookResponse struct {
@@ -148,6 +159,7 @@ func NewStudentNotebookHandler(
 					CompletedSubchapters:     completedSubchapters,
 					CompletedSubchapterDates: completedSubchapterDates,
 					Courses:                  studentNotebookCoursesResponse(chapter.Courses),
+					Documents:                studentNotebookDocumentsResponse(chapter.Documents),
 				})
 			}
 			response.Subjects = append(response.Subjects, studentNotebookSubjectResponse{
@@ -176,6 +188,79 @@ func studentNotebookCoursesResponse(
 		})
 	}
 	return result
+}
+
+func studentNotebookDocumentsResponse(
+	documents []application.StudentNotebookDocument,
+) []studentNotebookDocumentResponse {
+	result := make([]studentNotebookDocumentResponse, 0, len(documents))
+	for _, document := range documents {
+		result = append(result, studentNotebookDocumentResponse{
+			ID:       document.ID,
+			Title:    document.Title,
+			FileName: document.FileName,
+			MimeType: document.MimeType,
+		})
+	}
+	return result
+}
+
+type studentChapterDocumentLinker interface {
+	StudentChapterDocumentLink(
+		context.Context,
+		application.Principal,
+		string,
+		string,
+	) (string, time.Time, error)
+}
+
+func NewStudentChapterDocumentLinkHandler(
+	service studentChapterDocumentLinker,
+	logger *slog.Logger,
+) (stdhttp.HandlerFunc, error) {
+	if service == nil {
+		return nil, errors.New("le service de documents de chapitre élève est requis")
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		principal, ok := PrincipalFromContext(r.Context())
+		if !ok {
+			writeAuthError(w, stdhttp.StatusUnauthorized, "unauthorized")
+			return
+		}
+		link, _, err := service.StudentChapterDocumentLink(
+			r.Context(),
+			principal,
+			chi.URLParam(r, "chapterId"),
+			chi.URLParam(r, "documentId"),
+		)
+		switch {
+		case errors.Is(err, application.ErrUnauthenticated):
+			writeAuthError(w, stdhttp.StatusUnauthorized, "unauthorized")
+			return
+		case errors.Is(err, application.ErrStudentRoleRequired):
+			writeAccountError(w, stdhttp.StatusForbidden, "student_role_required")
+			return
+		case errors.Is(err, application.ErrSacDocumentNotFound):
+			writeAccountError(w, stdhttp.StatusNotFound, "document_not_found")
+			return
+		case errors.Is(err, application.ErrSacStorageUnavailable):
+			writeAccountError(w, stdhttp.StatusServiceUnavailable, "storage_unavailable")
+			return
+		case err != nil:
+			logger.Error("lien du document de chapitre élève indisponible",
+				"error_type", errorType(err))
+			writeAccountError(w, stdhttp.StatusInternalServerError, "document_unavailable")
+			return
+		case strings.TrimSpace(link) == "":
+			logger.Error("lien du document de chapitre élève vide")
+			writeAccountError(w, stdhttp.StatusInternalServerError, "document_unavailable")
+			return
+		}
+		stdhttp.Redirect(w, r, link, stdhttp.StatusTemporaryRedirect)
+	}, nil
 }
 
 func studentNotebookToday() string {

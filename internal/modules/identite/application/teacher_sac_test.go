@@ -31,6 +31,8 @@ type sacRepositoryStub struct {
 
 	fileRef         SacFileReference
 	fileErr         error
+	studentFileRef  SacFileReference
+	studentFileErr  error
 	updatedID       string
 	syncCount       int64
 	classIDs        []string
@@ -91,6 +93,16 @@ func (s *sacRepositoryStub) GetSacDocumentFile(
 ) (SacFileReference, error) {
 	s.calls++
 	return s.fileRef, s.fileErr
+}
+
+func (s *sacRepositoryStub) GetStudentChapterDocumentFile(
+	context.Context,
+	domaine.UserID,
+	string,
+	string,
+) (SacFileReference, error) {
+	s.calls++
+	return s.studentFileRef, s.studentFileErr
 }
 
 func (s *sacRepositoryStub) ListTeacherClassSacDocumentIDs(
@@ -483,6 +495,45 @@ func TestSacServiceReturnsSignedLink(t *testing.T) {
 	}
 	if lien != "https://exemple.test/lien" || !expire.After(time.Now()) {
 		t.Fatalf("lien = %q expire = %s", lien, expire)
+	}
+}
+
+func TestSacServiceReturnsChapterDocumentLinkForActiveStudent(t *testing.T) {
+	repository := &sacRepositoryStub{
+		studentFileRef: SacFileReference{
+			Bucket: "sac",
+			Key:    "teachers/u1/doc/fichier.pdf",
+		},
+	}
+	magasin := &sacStorageStub{signedURL: "https://exemple.test/lien"}
+	service := nouveauSacService(t, repository, magasin)
+
+	link, expiresAt, err := service.StudentChapterDocumentLink(
+		context.Background(),
+		authenticatedPrincipal(testUserID, domaine.RoleStudent),
+		sacDocumentID,
+		sacDocumentID,
+	)
+	if err != nil {
+		t.Fatalf("StudentChapterDocumentLink() erreur inattendue: %v", err)
+	}
+	if link != magasin.signedURL || !expiresAt.After(time.Now()) {
+		t.Fatalf("lien=%q expiration=%s", link, expiresAt)
+	}
+}
+
+func TestSacServiceRejectsTeacherForStudentChapterDocumentLink(t *testing.T) {
+	repository := &sacRepositoryStub{}
+	service := nouveauSacService(t, repository, &sacStorageStub{})
+
+	_, _, err := service.StudentChapterDocumentLink(
+		context.Background(),
+		authenticatedPrincipal(testUserID, domaine.RoleTeacher),
+		sacDocumentID,
+		sacDocumentID,
+	)
+	if !errors.Is(err, ErrStudentRoleRequired) || repository.calls != 0 {
+		t.Fatalf("accès non-élève accepté: erreur=%v appels=%d", err, repository.calls)
 	}
 }
 

@@ -256,6 +256,8 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	const notebookChapterID = "10555555-5555-4555-8555-555555555555"
 	const notebookPartID = "10666666-6666-4666-8666-666666666666"
 	const notebookCourseID = "10999999-9999-4999-8999-999999999999"
+	const notebookAttachmentID = "10999999-9999-4999-8999-111111111111"
+	const notebookAttachmentFileID = "10999999-9999-4999-8999-222222222222"
 	if _, err := testPool.Exec(ctx, `
 			INSERT INTO syllabus_chapters (
 				id, class_subject_id, title, sort_order, weekday, scheduled_on
@@ -284,6 +286,26 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		VALUES ($1, $2, 0)`,
 		notebookChapterID, notebookCourseID); err != nil {
 		t.Fatalf("attacher le cours au chapitre du cahier élève: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO files (
+			id, owner_user_id, storage_bucket, storage_key, original_name, mime_type, size_bytes
+		)
+		VALUES ($1, $2, 'sac', 'teachers/test/images.jpeg', 'images.jpeg', 'image/jpeg', 1234)`,
+		notebookAttachmentFileID, createdUserID.String()); err != nil {
+		t.Fatalf("créer le fichier associé au chapitre: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO sac_documents (id, owner_user_id, title, kind, file_id)
+		VALUES ($1, $2, 'Image de révision', 'cours', $3)`,
+		notebookAttachmentID, createdUserID.String(), notebookAttachmentFileID); err != nil {
+		t.Fatalf("créer le document associé au chapitre: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO syllabus_chapter_documents (chapter_id, document_id, sort_order)
+		VALUES ($1, $2, 1)`,
+		notebookChapterID, notebookAttachmentID); err != nil {
+		t.Fatalf("attacher le fichier au chapitre: %v", err)
 	}
 	const overdueChapterID = "10777777-7777-4777-8777-777777777777"
 	const overduePartID = "10888888-8888-4888-8888-888888888888"
@@ -359,6 +381,11 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		len(mathSubject.Chapters[0].Courses) != 1 ||
 		mathSubject.Chapters[0].Courses[0].ID != notebookCourseID ||
 		mathSubject.Chapters[0].Courses[0].Summary != "Forme f(x) = ax + b." ||
+		len(mathSubject.Chapters[0].Documents) != 1 ||
+		mathSubject.Chapters[0].Documents[0].ID != notebookAttachmentID ||
+		mathSubject.Chapters[0].Documents[0].Title != "Image de révision" ||
+		mathSubject.Chapters[0].Documents[0].FileName != "images.jpeg" ||
+		mathSubject.Chapters[0].Documents[0].MimeType != "image/jpeg" ||
 		mathSubject.Chapters[1].Title != "Logarithme" ||
 		mathSubject.Chapters[1].ScheduledOn == nil ||
 		mathSubject.Chapters[1].ScheduledOn.Format("2006-01-02") != "2026-11-15" ||
@@ -366,6 +393,25 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		englishSubject.ClassName != "4e A" || englishSubject.Name != "Anglais" ||
 		len(englishSubject.Chapters) != 0 {
 		t.Fatalf("cahier élève actif inattendu: %+v, erreur=%v", notebook, err)
+	}
+	fileReference, err := repository.GetStudentChapterDocumentFile(
+		ctx,
+		createdUserID,
+		notebookChapterID,
+		notebookAttachmentID,
+	)
+	if err != nil ||
+		fileReference.Bucket != "sac" ||
+		fileReference.Key != "teachers/test/images.jpeg" {
+		t.Fatalf("fichier de chapitre non autorisé correctement lu: %+v, erreur=%v", fileReference, err)
+	}
+	if _, err := repository.GetStudentChapterDocumentFile(
+		ctx,
+		createdUserID,
+		overdueChapterID,
+		notebookAttachmentID,
+	); !errors.Is(err, application.ErrSacDocumentNotFound) {
+		t.Fatalf("document accessible depuis un autre chapitre: erreur=%v", err)
 	}
 	studentToday, err := repository.ReadStudentTodayLessons(ctx, createdUserID, today)
 	studentLessons := studentToday.Lessons

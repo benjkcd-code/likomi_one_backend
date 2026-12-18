@@ -120,6 +120,65 @@ func (q *Queries) DeleteCourseSections(ctx context.Context, courseID pgtype.UUID
 	return err
 }
 
+const listStudentChapterDocuments = `-- name: ListStudentChapterDocuments :many
+SELECT
+    class_subjects.id AS subject_id,
+    syllabus_chapters.id AS chapter_id,
+    sac_documents.id AS document_id,
+    sac_documents.title,
+    files.original_name AS file_name,
+    files.mime_type
+FROM class_memberships
+JOIN class_subjects ON class_subjects.class_id = class_memberships.class_id
+JOIN syllabus_chapters ON syllabus_chapters.class_subject_id = class_subjects.id
+JOIN syllabus_chapter_documents
+    ON syllabus_chapter_documents.chapter_id = syllabus_chapters.id
+JOIN sac_documents
+    ON sac_documents.id = syllabus_chapter_documents.document_id
+   AND sac_documents.owner_user_id = class_subjects.teacher_user_id
+JOIN files ON files.id = sac_documents.file_id
+WHERE class_memberships.student_user_id = $1
+  AND class_memberships.status = 'active'
+ORDER BY syllabus_chapters.id,
+         syllabus_chapter_documents.sort_order
+`
+
+type ListStudentChapterDocumentsRow struct {
+	SubjectID  pgtype.UUID
+	ChapterID  pgtype.UUID
+	DocumentID pgtype.UUID
+	Title      string
+	FileName   string
+	MimeType   string
+}
+
+func (q *Queries) ListStudentChapterDocuments(ctx context.Context, studentUserID pgtype.UUID) ([]ListStudentChapterDocumentsRow, error) {
+	rows, err := q.db.Query(ctx, listStudentChapterDocuments, studentUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStudentChapterDocumentsRow{}
+	for rows.Next() {
+		var i ListStudentChapterDocumentsRow
+		if err := rows.Scan(
+			&i.SubjectID,
+			&i.ChapterID,
+			&i.DocumentID,
+			&i.Title,
+			&i.FileName,
+			&i.MimeType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStudentCourseBlocks = `-- name: ListStudentCourseBlocks :many
 SELECT course_blocks.id, course_blocks.section_id, course_blocks.kind,
        course_blocks.body, course_blocks.attachment, course_blocks.answer,

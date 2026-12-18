@@ -21,6 +21,10 @@ func (r *Repository) ReadStudentNotebook(
 	if err != nil {
 		return application.StudentNotebook{}, fmt.Errorf("lire le cahier de l'élève: %w", err)
 	}
+	documentRows, err := r.queries.ListStudentChapterDocuments(ctx, studentUUID)
+	if err != nil {
+		return application.StudentNotebook{}, fmt.Errorf("lire les documents des chapitres: %w", err)
+	}
 	notebook := application.StudentNotebook{
 		Access:   application.StudentNotebookAccessFull,
 		Classes:  []application.StudentNotebookClass{},
@@ -149,6 +153,7 @@ func (r *Repository) ReadStudentNotebook(
 					CompletedSubchapters:     []string{},
 					CompletedSubchapterDates: map[string]time.Time{},
 					Courses:                  []application.StudentNotebookCourse{},
+					Documents:                []application.StudentNotebookDocument{},
 				},
 			)
 		}
@@ -177,6 +182,44 @@ func (r *Repository) ReadStudentNotebook(
 				})
 			}
 		}
+	}
+	for _, row := range documentRows {
+		subjectID, err := uuidString(row.SubjectID)
+		if err != nil {
+			return application.StudentNotebook{}, fmt.Errorf(
+				"convertir la matière du document de chapitre: %w",
+				err,
+			)
+		}
+		chapterID, err := uuidString(row.ChapterID)
+		if err != nil {
+			return application.StudentNotebook{}, fmt.Errorf(
+				"convertir le chapitre du document: %w",
+				err,
+			)
+		}
+		documentID, err := uuidString(row.DocumentID)
+		if err != nil {
+			return application.StudentNotebook{}, fmt.Errorf(
+				"convertir l'identifiant du document de chapitre: %w",
+				err,
+			)
+		}
+		subjectIndex, subjectExists := subjectIndexes[subjectID]
+		chapterIndex, chapterExists := chapterIndexes[subjectID][chapterID]
+		if !subjectExists || !chapterExists {
+			return application.StudentNotebook{}, fmt.Errorf(
+				"document de chapitre absent du cahier élève: chapitre %s",
+				chapterID,
+			)
+		}
+		chapter := &notebook.Subjects[subjectIndex].Chapters[chapterIndex]
+		chapter.Documents = append(chapter.Documents, application.StudentNotebookDocument{
+			ID:       documentID,
+			Title:    row.Title,
+			FileName: row.FileName,
+			MimeType: row.MimeType,
+		})
 	}
 	return notebook, nil
 }

@@ -38,6 +38,7 @@ type StudentNotebookChapter struct {
 	CompletedSubchapters     []string
 	CompletedSubchapterDates map[string]time.Time
 	Courses                  []StudentNotebookCourse
+	Documents                []StudentNotebookDocument
 }
 
 type StudentNotebookCourse struct {
@@ -45,6 +46,13 @@ type StudentNotebookCourse struct {
 	Title   string
 	Content string
 	Summary string
+}
+
+type StudentNotebookDocument struct {
+	ID       string
+	Title    string
+	FileName string
+	MimeType string
 }
 
 type StudentNotebookProfile struct {
@@ -119,6 +127,9 @@ func (uc *ReadStudentNotebook) Execute(
 			}
 			if notebook.Subjects[subjectIndex].Chapters[chapterIndex].Courses == nil {
 				notebook.Subjects[subjectIndex].Chapters[chapterIndex].Courses = []StudentNotebookCourse{}
+			}
+			if notebook.Subjects[subjectIndex].Chapters[chapterIndex].Documents == nil {
+				notebook.Subjects[subjectIndex].Chapters[chapterIndex].Documents = []StudentNotebookDocument{}
 			}
 		}
 	}

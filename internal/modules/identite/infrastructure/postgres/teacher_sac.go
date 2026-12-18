@@ -259,6 +259,44 @@ func (r *Repository) GetSacDocumentFile(
 	}, nil
 }
 
+func (r *Repository) GetStudentChapterDocumentFile(
+	ctx context.Context,
+	studentID domaine.UserID,
+	chapterID string,
+	documentID string,
+) (application.SacFileReference, error) {
+	studentUUID, err := uuidValue(studentID.String())
+	if err != nil {
+		return application.SacFileReference{}, err
+	}
+	chapterUUID, err := uuidValue(chapterID)
+	if err != nil {
+		return application.SacFileReference{}, application.ErrSacDocumentNotFound
+	}
+	documentUUID, err := uuidValue(documentID)
+	if err != nil {
+		return application.SacFileReference{}, application.ErrSacDocumentNotFound
+	}
+	row, err := r.queries.GetStudentChapterDocumentFile(
+		ctx,
+		genere.GetStudentChapterDocumentFileParams{
+			StudentUserID: studentUUID,
+			ChapterID:     chapterUUID,
+			DocumentID:    documentUUID,
+		},
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return application.SacFileReference{}, application.ErrSacDocumentNotFound
+	}
+	if err != nil {
+		return application.SacFileReference{}, fmt.Errorf("lire le fichier du chapitre élève: %w", err)
+	}
+	return application.SacFileReference{
+		Bucket: row.StorageBucket,
+		Key:    row.StorageKey,
+	}, nil
+}
+
 func (r *Repository) ListSacPlaylists(
 	ctx context.Context,
 	ownerID domaine.UserID,

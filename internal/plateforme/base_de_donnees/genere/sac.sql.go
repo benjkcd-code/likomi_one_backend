@@ -257,6 +257,41 @@ func (q *Queries) GetSacDocument(ctx context.Context, arg GetSacDocumentParams) 
 	return i, err
 }
 
+const getStudentChapterDocumentFile = `-- name: GetStudentChapterDocumentFile :one
+SELECT files.storage_bucket, files.storage_key
+FROM class_memberships
+JOIN class_subjects ON class_subjects.class_id = class_memberships.class_id
+JOIN syllabus_chapters ON syllabus_chapters.class_subject_id = class_subjects.id
+JOIN syllabus_chapter_documents
+    ON syllabus_chapter_documents.chapter_id = syllabus_chapters.id
+JOIN sac_documents
+    ON sac_documents.id = syllabus_chapter_documents.document_id
+   AND sac_documents.owner_user_id = class_subjects.teacher_user_id
+JOIN files ON files.id = sac_documents.file_id
+WHERE class_memberships.student_user_id = $1
+  AND class_memberships.status = 'active'
+  AND syllabus_chapters.id = $2
+  AND sac_documents.id = $3
+`
+
+type GetStudentChapterDocumentFileParams struct {
+	StudentUserID pgtype.UUID
+	ChapterID     pgtype.UUID
+	DocumentID    pgtype.UUID
+}
+
+type GetStudentChapterDocumentFileRow struct {
+	StorageBucket string
+	StorageKey    string
+}
+
+func (q *Queries) GetStudentChapterDocumentFile(ctx context.Context, arg GetStudentChapterDocumentFileParams) (GetStudentChapterDocumentFileRow, error) {
+	row := q.db.QueryRow(ctx, getStudentChapterDocumentFile, arg.StudentUserID, arg.ChapterID, arg.DocumentID)
+	var i GetStudentChapterDocumentFileRow
+	err := row.Scan(&i.StorageBucket, &i.StorageKey)
+	return i, err
+}
+
 const listSacDocuments = `-- name: ListSacDocuments :many
 SELECT
     sac_documents.id,

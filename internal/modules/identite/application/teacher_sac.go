@@ -98,6 +98,12 @@ type SacRepository interface {
 	DeleteSacDocument(context.Context, domaine.UserID, string) (SacFileReference, error)
 	MarkSacDocumentsSynced(context.Context, domaine.UserID) (int64, error)
 	GetSacDocumentFile(context.Context, domaine.UserID, string) (SacFileReference, error)
+	GetStudentChapterDocumentFile(
+		context.Context,
+		domaine.UserID,
+		string,
+		string,
+	) (SacFileReference, error)
 
 	ListSacPlaylists(context.Context, domaine.UserID) ([]SacPlaylist, error)
 	CreateSacPlaylist(context.Context, domaine.UserID, string) (SacPlaylist, error)
@@ -498,6 +504,50 @@ func (s *SacService) FileLink(ctx context.Context, principal Principal, document
 		return "", time.Time{}, ErrSacDocumentNotFound
 	}
 	fichier, err := s.repository.GetSacDocumentFile(ctx, principal.UserID(), documentID)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if fichier.Key == "" {
+		return "", time.Time{}, ErrSacDocumentNotFound
+	}
+	magasin, ok := s.storageFor(fichier.Bucket)
+	if !ok {
+		return "", time.Time{}, fmt.Errorf("le bucket %q du fichier n'est pas configuré", fichier.Bucket)
+	}
+	if magasin == nil {
+		return "", time.Time{}, ErrSacStorageUnavailable
+	}
+	expire := time.Now().Add(s.lienDuree)
+	lien, err := magasin.URLTemporaire(ctx, fichier.Key, s.lienDuree)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return lien, expire, nil
+}
+
+func (s *SacService) StudentChapterDocumentLink(
+	ctx context.Context,
+	principal Principal,
+	chapterID string,
+	documentID string,
+) (string, time.Time, error) {
+	if !principal.IsAuthenticated() {
+		return "", time.Time{}, ErrUnauthenticated
+	}
+	if !principal.HasRole(domaine.RoleStudent) {
+		return "", time.Time{}, ErrStudentRoleRequired
+	}
+	chapterID = strings.TrimSpace(chapterID)
+	documentID = strings.TrimSpace(documentID)
+	if !uuidPattern.MatchString(chapterID) || !uuidPattern.MatchString(documentID) {
+		return "", time.Time{}, ErrSacDocumentNotFound
+	}
+	fichier, err := s.repository.GetStudentChapterDocumentFile(
+		ctx,
+		principal.UserID(),
+		chapterID,
+		documentID,
+	)
 	if err != nil {
 		return "", time.Time{}, err
 	}

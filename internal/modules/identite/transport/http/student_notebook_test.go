@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/amarie/likomi-one-backend/internal/modules/identite/application"
 )
 
@@ -24,6 +26,24 @@ func (s *studentNotebookReaderStub) Execute(
 ) (application.StudentNotebook, error) {
 	s.calls++
 	return s.notebook, s.err
+}
+
+type studentChapterDocumentLinkStub struct {
+	link       string
+	chapterID  string
+	documentID string
+	err        error
+}
+
+func (s *studentChapterDocumentLinkStub) StudentChapterDocumentLink(
+	_ context.Context,
+	_ application.Principal,
+	chapterID string,
+	documentID string,
+) (string, time.Time, error) {
+	s.chapterID = chapterID
+	s.documentID = documentID
+	return s.link, time.Now().Add(time.Hour), s.err
 }
 
 func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
@@ -68,6 +88,12 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 					Title:   "Cours sur les fonctions affines",
 					Content: "Une fonction affine s'écrit f(x) = ax + b.",
 					Summary: "Forme f(x) = ax + b.",
+				}},
+				Documents: []application.StudentNotebookDocument{{
+					ID:       "document-1",
+					Title:    "Fiche de révision",
+					FileName: "fractions.pdf",
+					MimeType: "application/pdf",
 				}},
 			}},
 		}},
@@ -124,6 +150,12 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 					Content string `json:"content"`
 					Summary string `json:"summary"`
 				} `json:"courses"`
+				Documents []struct {
+					ID       string `json:"id"`
+					Title    string `json:"title"`
+					FileName string `json:"file_name"`
+					MimeType string `json:"mime_type"`
+				} `json:"documents"`
 			} `json:"chapters"`
 		} `json:"subjects"`
 	}
@@ -165,8 +197,46 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 		body.Subjects[0].Chapters[0].CompletedSubchapterDates["Définition"] != "2026-11-25" ||
 		len(body.Subjects[0].Chapters[0].Courses) != 1 ||
 		body.Subjects[0].Chapters[0].Courses[0].ID != "course-1" ||
-		body.Subjects[0].Chapters[0].Courses[0].Summary != "Forme f(x) = ax + b." {
+		body.Subjects[0].Chapters[0].Courses[0].Summary != "Forme f(x) = ax + b." ||
+		len(body.Subjects[0].Chapters[0].Documents) != 1 ||
+		body.Subjects[0].Chapters[0].Documents[0].ID != "document-1" ||
+		body.Subjects[0].Chapters[0].Documents[0].Title != "Fiche de révision" ||
+		body.Subjects[0].Chapters[0].Documents[0].FileName != "fractions.pdf" ||
+		body.Subjects[0].Chapters[0].Documents[0].MimeType != "application/pdf" {
 		t.Fatalf("réponse cahier inattendue: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestStudentChapterDocumentHandlerRedirectsToAuthorizedFile(t *testing.T) {
+	service := &studentChapterDocumentLinkStub{link: "https://storage.example.test/signed-file"}
+	handler, err := NewStudentChapterDocumentLinkHandler(service, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	router.Get(
+		"/api/v1/students/me/chapters/{chapterId}/documents/{documentId}",
+		handler,
+	)
+	request := httptest.NewRequest(
+		stdhttp.MethodGet,
+		"/api/v1/students/me/chapters/chapter-1/documents/document-1",
+		nil,
+	)
+	request = request.WithContext(context.WithValue(
+		request.Context(),
+		principalContextKey{},
+		studentTestPrincipal(t),
+	))
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code != stdhttp.StatusTemporaryRedirect ||
+		response.Header().Get("Location") != service.link ||
+		service.chapterID != "chapter-1" ||
+		service.documentID != "document-1" {
+		t.Fatalf("redirection inattendue: code=%d location=%q chapitre=%q document=%q",
+			response.Code, response.Header().Get("Location"), service.chapterID, service.documentID)
 	}
 }
 

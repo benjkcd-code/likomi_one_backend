@@ -33,6 +33,22 @@ LEFT JOIN files ON files.id = sac_documents.file_id
 WHERE sac_documents.id = sqlc.arg('document_id')
   AND sac_documents.owner_user_id = sqlc.arg('owner_user_id');
 
+-- name: GetStudentChapterDocumentFile :one
+SELECT files.storage_bucket, files.storage_key
+FROM class_memberships
+JOIN class_subjects ON class_subjects.class_id = class_memberships.class_id
+JOIN syllabus_chapters ON syllabus_chapters.class_subject_id = class_subjects.id
+JOIN syllabus_chapter_documents
+    ON syllabus_chapter_documents.chapter_id = syllabus_chapters.id
+JOIN sac_documents
+    ON sac_documents.id = syllabus_chapter_documents.document_id
+   AND sac_documents.owner_user_id = class_subjects.teacher_user_id
+JOIN files ON files.id = sac_documents.file_id
+WHERE class_memberships.student_user_id = sqlc.arg('student_user_id')
+  AND class_memberships.status = 'active'
+  AND syllabus_chapters.id = sqlc.arg('chapter_id')
+  AND sac_documents.id = sqlc.arg('document_id');
+
 -- name: CreateSacFile :one
 INSERT INTO files (owner_user_id, storage_bucket, storage_key, original_name, mime_type, size_bytes)
 VALUES (
