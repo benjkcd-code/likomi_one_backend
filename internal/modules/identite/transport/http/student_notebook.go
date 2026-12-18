@@ -36,6 +36,7 @@ type studentNotebookClassResponse struct {
 }
 
 type studentNotebookChapterResponse struct {
+	ID                       string                            `json:"id"`
 	Title                    string                            `json:"title"`
 	Weekday                  *int16                            `json:"weekday"`
 	ScheduledOn              *string                           `json:"scheduled_on"`
@@ -152,6 +153,7 @@ func NewStudentNotebookHandler(
 					scheduledOn = &formatted
 				}
 				chapters = append(chapters, studentNotebookChapterResponse{
+					ID:                       chapter.ID,
 					Title:                    chapter.Title,
 					Weekday:                  chapter.Weekday,
 					ScheduledOn:              scheduledOn,

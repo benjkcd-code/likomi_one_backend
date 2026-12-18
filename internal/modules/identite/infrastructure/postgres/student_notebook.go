@@ -146,6 +146,7 @@ func (r *Repository) ReadStudentNotebook(
 			notebook.Subjects[subjectIndex].Chapters = append(
 				notebook.Subjects[subjectIndex].Chapters,
 				application.StudentNotebookChapter{
+					ID:                       chapterID,
 					Title:                    row.ChapterTitle,
 					Weekday:                  weekdayOptionnel(row.Weekday),
 					ScheduledOn:              dateOptionnelle(row.ScheduledOn),

@@ -75,6 +75,7 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 			Name:      "Mathématiques",
 			Teacher:   "Ada Lovelace",
 			Chapters: []application.StudentNotebookChapter{{
+				ID:                   "chapter-1",
 				Title:                "Fonctions affines",
 				Weekday:              &weekday,
 				ScheduledOn:          &scheduledOn,
@@ -138,6 +139,7 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 			Subject   string `json:"subject"`
 			Teacher   string `json:"teacher"`
 			Chapters  []struct {
+				ID                       string            `json:"id"`
 				Title                    string            `json:"title"`
 				Weekday                  *int16            `json:"weekday"`
 				ScheduledOn              *string           `json:"scheduled_on"`
@@ -185,6 +187,7 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 		body.Subjects[0].Subject != "Mathématiques" ||
 		body.Subjects[0].Teacher != "Ada Lovelace" ||
 		len(body.Subjects[0].Chapters) != 1 ||
+		body.Subjects[0].Chapters[0].ID != "chapter-1" ||
 		body.Subjects[0].Chapters[0].Title != "Fonctions affines" ||
 		body.Subjects[0].Chapters[0].Weekday == nil ||
 		*body.Subjects[0].Chapters[0].Weekday != weekday ||

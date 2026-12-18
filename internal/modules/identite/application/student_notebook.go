@@ -31,6 +31,7 @@ type StudentNotebookClass struct {
 }
 
 type StudentNotebookChapter struct {
+	ID                       string
 	Title                    string
 	Weekday                  *int16
 	ScheduledOn              *time.Time

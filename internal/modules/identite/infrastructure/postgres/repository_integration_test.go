@@ -368,6 +368,7 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		mathSubject == nil || mathSubject.ClassID != notebookClassID ||
 		mathSubject.ClassName != "3e B" || mathSubject.Name != "Mathématiques" ||
 		len(mathSubject.Chapters) != 2 ||
+		mathSubject.Chapters[0].ID != notebookChapterID ||
 		mathSubject.Chapters[0].Title != "Fonctions affines" ||
 		mathSubject.Chapters[0].Weekday == nil ||
 		*mathSubject.Chapters[0].Weekday != 7 ||
