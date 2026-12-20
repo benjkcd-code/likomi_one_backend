@@ -27,6 +27,7 @@ type classChapterResponse struct {
 	CompletedSubtitles   []string                     `json:"completed_subtitles"`
 	CompletedSubtitlesOn map[string]string            `json:"completed_subtitles_on"`
 	Attachments          []classChapterAttachmentResp `json:"attachments"`
+	Courses              []classChapterCourseResp     `json:"courses"`
 	Weekday              *string                      `json:"weekday"`
 	ScheduledOn          *string                      `json:"scheduled_on"`
 }
@@ -35,6 +36,11 @@ type classChapterAttachmentResp struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Kind  string `json:"kind"`
+}
+
+type classChapterCourseResp struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }
 
 type classSlotResponse struct {
@@ -169,6 +175,7 @@ func teacherClassDetailResponseFrom(detail application.TeacherClassDetail) teach
 				),
 				CompletedSubtitlesOn: make(map[string]string, len(chapitre.CompletedSubtitlesOn)),
 				Attachments:          make([]classChapterAttachmentResp, 0, len(chapitre.Attachments)),
+				Courses:              make([]classChapterCourseResp, 0, len(chapitre.Courses)),
 				Weekday:              chapterWeekday(chapitre.Weekday),
 				ScheduledOn:          chapterScheduledOn(chapitre.ScheduledOn),
 			}
@@ -180,6 +187,12 @@ func teacherClassDetailResponseFrom(detail application.TeacherClassDetail) teach
 					ID:    attachment.ID,
 					Title: attachment.Title,
 					Kind:  attachment.Kind,
+				})
+			}
+			for _, course := range chapitre.Courses {
+				chapter.Courses = append(chapter.Courses, classChapterCourseResp{
+					ID:    course.ID,
+					Title: course.Title,
 				})
 			}
 			subject.Chapters = append(subject.Chapters, chapter)

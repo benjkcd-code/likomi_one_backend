@@ -36,6 +36,7 @@ type syllabusChapterPayload struct {
 	CompletedSubtitles   []string          `json:"completed_subtitles"`
 	CompletedSubtitlesOn map[string]string `json:"completed_subtitles_on"`
 	DocumentIDs          []string          `json:"document_ids"`
+	CourseIDs            []string          `json:"course_ids"`
 	Weekday              *string           `json:"weekday"`
 	ScheduledOn          *string           `json:"scheduled_on"`
 }
@@ -96,6 +97,7 @@ func NewTeacherClassSyllabusSaveHandler(
 				CompletedSubtitles:   chapter.CompletedSubtitles,
 				CompletedSubtitlesOn: chapter.CompletedSubtitlesOn,
 				AttachmentIDs:        chapter.DocumentIDs,
+				CourseIDs:            chapter.CourseIDs,
 				Weekday:              chapter.Weekday,
 				ScheduledOn:          chapter.ScheduledOn,
 			})

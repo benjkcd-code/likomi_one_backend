@@ -965,6 +965,14 @@ paths:
                         items:
                           type: string
                           format: uuid
+                      course_ids:
+                        type: array
+                        maxItems: 100
+                        uniqueItems: true
+                        description: Cours enregistrés du professeur à lier à ce chapitre.
+                        items:
+                          type: string
+                          format: uuid
       responses:
         "204":
           description: Le syllabus et l'emploi du temps sont enregistrés.
@@ -2422,7 +2430,7 @@ paths:
                                 type: array
                                 items:
                                   type: object
-                                  required: [id, title, content, summary]
+                                  required: [id, title, content, summary, sections]
                                   properties:
                                     id:
                                       type: string
@@ -2433,6 +2441,10 @@ paths:
                                       type: string
                                     summary:
                                       type: string
+                                    sections:
+                                      type: array
+                                      items:
+                                        $ref: "#/components/schemas/SectionCoursEleve"
                               documents:
                                 type: array
                                 items:
@@ -4425,7 +4437,7 @@ components:
           description: Code de rattachement, identique pour toutes les matières de la classe.
     DetailClasseChapitre:
       type: object
-      required: [id, title, first_page, last_page, page, note, attachments]
+      required: [id, title, first_page, last_page, page, note, attachments, courses]
       properties:
         id:
           type: string
@@ -4453,6 +4465,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DetailClasseChapitreRessource"
+        courses:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoursLieClasse"
     DetailClasseChapitreRessource:
       type: object
       required: [id, title, kind]
@@ -4465,6 +4481,15 @@ components:
         kind:
           type: string
           enum: [cours, exercice]
+    CoursLieClasse:
+      type: object
+      required: [id, title]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
     DetailClasseCreneau:
       type: object
       required: [day, time, room]

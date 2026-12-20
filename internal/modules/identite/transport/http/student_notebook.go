@@ -48,10 +48,11 @@ type studentNotebookChapterResponse struct {
 }
 
 type studentNotebookCourseResponse struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Content string `json:"content"`
-	Summary string `json:"summary"`
+	ID       string                         `json:"id"`
+	Title    string                         `json:"title"`
+	Content  string                         `json:"content"`
+	Summary  string                         `json:"summary"`
+	Sections []studentCourseSectionResponse `json:"sections"`
 }
 
 type studentNotebookDocumentResponse struct {
@@ -182,12 +183,35 @@ func studentNotebookCoursesResponse(
 ) []studentNotebookCourseResponse {
 	result := make([]studentNotebookCourseResponse, 0, len(courses))
 	for _, course := range courses {
-		result = append(result, studentNotebookCourseResponse{
+		item := studentNotebookCourseResponse{
 			ID:      course.ID,
 			Title:   course.Title,
 			Content: course.Content,
 			Summary: course.Summary,
-		})
+			Sections: make(
+				[]studentCourseSectionResponse,
+				0,
+				len(course.Sections),
+			),
+		}
+		for _, section := range course.Sections {
+			sectionResponse := studentCourseSectionResponse{
+				Title:  section.Title,
+				Blocks: make([]studentCourseBlockResponse, 0, len(section.Blocks)),
+			}
+			for _, block := range section.Blocks {
+				sectionResponse.Blocks = append(
+					sectionResponse.Blocks,
+					studentCourseBlockResponse{
+						Kind:       block.Kind,
+						Text:       block.Text,
+						Attachment: block.Attachment,
+					},
+				)
+			}
+			item.Sections = append(item.Sections, sectionResponse)
+		}
+		result = append(result, item)
 	}
 	return result
 }

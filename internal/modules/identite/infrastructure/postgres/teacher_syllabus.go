@@ -166,6 +166,12 @@ func (r *Repository) SaveClassSyllabus(
 		); err != nil {
 			return fmt.Errorf("remplacer les ressources du chapitre: %w", err)
 		}
+		if _, err := tx.Exec(ctx,
+			`DELETE FROM syllabus_chapter_courses WHERE chapter_id = $1`,
+			chapterUUID,
+		); err != nil {
+			return fmt.Errorf("remplacer les cours du chapitre: %w", err)
+		}
 		for attachmentOrder, documentID := range chapter.AttachmentIDs {
 			documentUUID, err := uuidValue(documentID)
 			if err != nil {
@@ -180,6 +186,30 @@ func (r *Repository) SaveClassSyllabus(
 			`, chapterUUID, documentUUID, attachmentOrder, teacherUUID)
 			if err != nil {
 				return fmt.Errorf("attacher une ressource au chapitre: %w", err)
+			}
+			if result.RowsAffected() == 0 {
+				return application.ErrInvalidTeacherSyllabus
+			}
+		}
+		for courseOrder, courseID := range chapter.CourseIDs {
+			courseUUID, err := uuidValue(courseID)
+			if err != nil {
+				return application.ErrInvalidTeacherSyllabus
+			}
+			result, err := tx.Exec(ctx, `
+				INSERT INTO syllabus_chapter_courses (chapter_id, course_id, sort_order)
+				SELECT $1, courses.id, $3
+				FROM courses
+				JOIN syllabus_chapters ON syllabus_chapters.id = $1
+				JOIN class_subjects
+				  ON class_subjects.id = syllabus_chapters.class_subject_id
+				 AND class_subjects.class_id = courses.class_id
+				WHERE syllabus_chapters.id = $1
+				  AND courses.id = $2
+				  AND courses.created_by = $4
+			`, chapterUUID, courseUUID, courseOrder, teacherUUID)
+			if err != nil {
+				return fmt.Errorf("attacher un cours au chapitre: %w", err)
 			}
 			if result.RowsAffected() == 0 {
 				return application.ErrInvalidTeacherSyllabus

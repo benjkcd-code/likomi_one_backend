@@ -222,5 +222,113 @@ func (r *Repository) ReadStudentNotebook(
 			MimeType: row.MimeType,
 		})
 	}
+	courseRows, err := r.pool.Query(ctx, `
+		SELECT class_subjects.id::text,
+		       syllabus_chapter_courses.chapter_id::text,
+		       courses.id::text,
+		       courses.title,
+		       COALESCE(course_sections.id::text, ''),
+		       COALESCE(course_sections.title, ''),
+		       COALESCE(course_blocks.kind, ''),
+		       COALESCE(course_blocks.body, ''),
+		       COALESCE(course_blocks.attachment, '')
+		FROM class_memberships
+		JOIN class_subjects ON class_subjects.class_id = class_memberships.class_id
+		JOIN syllabus_chapters
+		  ON syllabus_chapters.class_subject_id = class_subjects.id
+		JOIN syllabus_chapter_courses
+		  ON syllabus_chapter_courses.chapter_id = syllabus_chapters.id
+		JOIN courses
+		  ON courses.id = syllabus_chapter_courses.course_id
+		 AND courses.class_id = class_subjects.class_id
+		 AND courses.status = 'published'
+		LEFT JOIN course_sections ON course_sections.course_id = courses.id
+		LEFT JOIN course_blocks ON course_blocks.section_id = course_sections.id
+		WHERE class_memberships.student_user_id = $1
+		  AND class_memberships.status = 'active'
+		ORDER BY syllabus_chapter_courses.chapter_id,
+		         syllabus_chapter_courses.sort_order,
+		         course_sections.sort_order,
+		         course_blocks.sort_order
+	`, studentUUID)
+	if err != nil {
+		return application.StudentNotebook{}, fmt.Errorf("lire les cours des chapitres élève: %w", err)
+	}
+	linkedCourseIndexes := make(map[string]int)
+	linkedSectionIndexes := make(map[string]int)
+	for courseRows.Next() {
+		var subjectID, chapterID, courseID, title string
+		var sectionID, sectionTitle, blockKind, blockText, blockAttachment string
+		if err := courseRows.Scan(
+			&subjectID,
+			&chapterID,
+			&courseID,
+			&title,
+			&sectionID,
+			&sectionTitle,
+			&blockKind,
+			&blockText,
+			&blockAttachment,
+		); err != nil {
+			courseRows.Close()
+			return application.StudentNotebook{}, fmt.Errorf("lire un cours de chapitre élève: %w", err)
+		}
+		subjectIndex, subjectExists := subjectIndexes[subjectID]
+		chapterIndex, chapterExists := chapterIndexes[subjectID][chapterID]
+		if !subjectExists || !chapterExists {
+			courseRows.Close()
+			return application.StudentNotebook{}, fmt.Errorf(
+				"cours de chapitre absent du cahier élève: chapitre %s",
+				chapterID,
+			)
+		}
+		courseKey := subjectID + "\x00" + chapterID + "\x00" + courseID
+		courseIndex, exists := linkedCourseIndexes[courseKey]
+		if !exists {
+			if _, attached := courseIndexes[subjectID][chapterID][courseID]; attached {
+				continue
+			}
+			courseIndexes[subjectID][chapterID][courseID] = struct{}{}
+			chapter := &notebook.Subjects[subjectIndex].Chapters[chapterIndex]
+			courseIndex = len(chapter.Courses)
+			chapter.Courses = append(chapter.Courses, application.StudentNotebookCourse{
+				ID:       courseID,
+				Title:    title,
+				Sections: []application.CourseSection{},
+			})
+			linkedCourseIndexes[courseKey] = courseIndex
+		}
+		chapter := &notebook.Subjects[subjectIndex].Chapters[chapterIndex]
+		if sectionID == "" {
+			continue
+		}
+		sectionKey := courseKey + "\x00" + sectionID
+		sectionIndex, sectionExists := linkedSectionIndexes[sectionKey]
+		if !sectionExists {
+			course := &chapter.Courses[courseIndex]
+			sectionIndex = len(course.Sections)
+			course.Sections = append(course.Sections, application.CourseSection{
+				Title:  sectionTitle,
+				Blocks: []application.CourseBlock{},
+			})
+			linkedSectionIndexes[sectionKey] = sectionIndex
+		}
+		if blockKind != "" {
+			course := &chapter.Courses[courseIndex]
+			course.Sections[sectionIndex].Blocks = append(
+				course.Sections[sectionIndex].Blocks,
+				application.CourseBlock{
+					Kind:       blockKind,
+					Text:       blockText,
+					Attachment: blockAttachment,
+				},
+			)
+		}
+	}
+	if err := courseRows.Err(); err != nil {
+		courseRows.Close()
+		return application.StudentNotebook{}, fmt.Errorf("parcourir les cours des chapitres élève: %w", err)
+	}
+	courseRows.Close()
 	return notebook, nil
 }

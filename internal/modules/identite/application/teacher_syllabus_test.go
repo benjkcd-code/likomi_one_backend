@@ -72,6 +72,7 @@ func TestSaveTeacherClassSyllabusNormalizesAndPersistsScheduleAndChapters(t *tes
 						"1.2 Exemple": "2026-11-25",
 					},
 					AttachmentIDs: []string{"CC111111-1111-4111-8111-111111111111"},
+					CourseIDs:     []string{"DD111111-1111-4111-8111-111111111111"},
 					Weekday:       &thursday,
 					ScheduledOn:   &scheduledOn,
 				},
@@ -119,6 +120,10 @@ func TestSaveTeacherClassSyllabusNormalizesAndPersistsScheduleAndChapters(t *tes
 	if len(writer.input.Chapters[0].AttachmentIDs) != 1 ||
 		writer.input.Chapters[0].AttachmentIDs[0] != "cc111111-1111-4111-8111-111111111111" {
 		t.Fatalf("identifiants de ressources inattendus: %+v", writer.input.Chapters[0].AttachmentIDs)
+	}
+	if len(writer.input.Chapters[0].CourseIDs) != 1 ||
+		writer.input.Chapters[0].CourseIDs[0] != "dd111111-1111-4111-8111-111111111111" {
+		t.Fatalf("identifiants de cours inattendus: %+v", writer.input.Chapters[0].CourseIDs)
 	}
 }
 
@@ -221,6 +226,27 @@ func TestSaveTeacherClassSyllabusRejectsInvalidInputBeforePersistence(t *testing
 				Chapters: []SyllabusChapterInput{
 					{Title: "Chapitre", AttachmentIDs: []string{"invalid"}},
 				},
+			},
+		},
+		{
+			name: "identifiant de cours invalide",
+			input: ClassSyllabusInput{
+				Chapters: []SyllabusChapterInput{{
+					Title:     "Chapitre",
+					CourseIDs: []string{"invalid"},
+				}},
+			},
+		},
+		{
+			name: "cours répété",
+			input: ClassSyllabusInput{
+				Chapters: []SyllabusChapterInput{{
+					Title: "Chapitre",
+					CourseIDs: []string{
+						"dd111111-1111-4111-8111-111111111111",
+						"DD111111-1111-4111-8111-111111111111",
+					},
+				}},
 			},
 		},
 		{

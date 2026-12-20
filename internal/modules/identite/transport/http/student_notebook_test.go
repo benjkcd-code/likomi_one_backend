@@ -89,6 +89,13 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 					Title:   "Cours sur les fonctions affines",
 					Content: "Une fonction affine s'écrit f(x) = ax + b.",
 					Summary: "Forme f(x) = ax + b.",
+					Sections: []application.CourseSection{{
+						Title: "Définition",
+						Blocks: []application.CourseBlock{{
+							Kind: "paragraph",
+							Text: "Une fonction affine s'écrit f(x) = ax + b.",
+						}},
+					}},
 				}},
 				Documents: []application.StudentNotebookDocument{{
 					ID:       "document-1",
@@ -147,10 +154,18 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 				CompletedSubchapters     []string          `json:"completed_subchapters"`
 				CompletedSubchapterDates map[string]string `json:"completed_subchapter_dates"`
 				Courses                  []struct {
-					ID      string `json:"id"`
-					Title   string `json:"title"`
-					Content string `json:"content"`
-					Summary string `json:"summary"`
+					ID       string `json:"id"`
+					Title    string `json:"title"`
+					Content  string `json:"content"`
+					Summary  string `json:"summary"`
+					Sections []struct {
+						Title  string `json:"title"`
+						Blocks []struct {
+							Kind       string `json:"kind"`
+							Text       string `json:"text"`
+							Attachment string `json:"attachment"`
+						} `json:"blocks"`
+					} `json:"sections"`
 				} `json:"courses"`
 				Documents []struct {
 					ID       string `json:"id"`
@@ -201,6 +216,9 @@ func TestStudentNotebookHTTPReturnsClassAndSubjects(t *testing.T) {
 		len(body.Subjects[0].Chapters[0].Courses) != 1 ||
 		body.Subjects[0].Chapters[0].Courses[0].ID != "course-1" ||
 		body.Subjects[0].Chapters[0].Courses[0].Summary != "Forme f(x) = ax + b." ||
+		len(body.Subjects[0].Chapters[0].Courses[0].Sections) != 1 ||
+		body.Subjects[0].Chapters[0].Courses[0].Sections[0].Blocks[0].Text !=
+			"Une fonction affine s'écrit f(x) = ax + b." ||
 		len(body.Subjects[0].Chapters[0].Documents) != 1 ||
 		body.Subjects[0].Chapters[0].Documents[0].ID != "document-1" ||
 		body.Subjects[0].Chapters[0].Documents[0].Title != "Fiche de révision" ||

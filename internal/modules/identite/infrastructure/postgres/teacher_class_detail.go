@@ -190,6 +190,40 @@ func (r *Repository) ReadTeacherClassDetail(
 			Kind:       attachment.Kind,
 		})
 	}
+	courseRows, err := r.pool.Query(ctx, `
+		SELECT syllabus_chapter_courses.chapter_id::text,
+		       courses.id::text,
+		       courses.title
+		FROM syllabus_chapter_courses
+		JOIN syllabus_chapters
+		  ON syllabus_chapters.id = syllabus_chapter_courses.chapter_id
+		JOIN class_subjects
+		  ON class_subjects.id = syllabus_chapters.class_subject_id
+		JOIN courses ON courses.id = syllabus_chapter_courses.course_id
+		WHERE class_subjects.class_id = $1
+		ORDER BY syllabus_chapter_courses.chapter_id,
+		         syllabus_chapter_courses.sort_order
+	`, classUUID)
+	if err != nil {
+		return application.ClassDetailRecord{}, fmt.Errorf("lire les cours des chapitres: %w", err)
+	}
+	for courseRows.Next() {
+		var chapterID, courseID, title string
+		if err := courseRows.Scan(&chapterID, &courseID, &title); err != nil {
+			courseRows.Close()
+			return application.ClassDetailRecord{}, fmt.Errorf("lire un cours de chapitre: %w", err)
+		}
+		record.ChapterCourses = append(record.ChapterCourses, application.ChapterCourseRecord{
+			ChapterID: chapterID,
+			CourseID:  courseID,
+			Title:     title,
+		})
+	}
+	if err := courseRows.Err(); err != nil {
+		courseRows.Close()
+		return application.ClassDetailRecord{}, fmt.Errorf("parcourir les cours des chapitres: %w", err)
+	}
+	courseRows.Close()
 
 	scheduleSlots, err := r.queries.ListClassSubjectScheduleSlots(ctx, classUUID)
 	if err != nil {

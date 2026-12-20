@@ -49,6 +49,7 @@ type SyllabusChapterInput struct {
 	CompletedSubtitles   []string
 	CompletedSubtitlesOn map[string]string
 	AttachmentIDs        []string
+	CourseIDs            []string
 	Weekday              *string
 	ScheduledOn          *string
 }
@@ -69,6 +70,7 @@ type SyllabusChapter struct {
 	CompletedSubtitles   []string
 	CompletedSubtitlesOn map[string]time.Time
 	AttachmentIDs        []string
+	CourseIDs            []string
 	Weekday              *int16
 	ScheduledOn          *time.Time
 }
@@ -245,6 +247,22 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 			seenAttachments[id] = struct{}{}
 			attachmentIDs = append(attachmentIDs, id)
 		}
+		courseIDs := make([]string, 0, len(chapter.CourseIDs))
+		seenCourses := make(map[string]struct{}, len(chapter.CourseIDs))
+		if len(chapter.CourseIDs) > maxSyllabusAttachments {
+			return NormalizedClassSyllabus{}, invalidSyllabus("chapters.course_ids.count")
+		}
+		for _, rawID := range chapter.CourseIDs {
+			id := strings.ToLower(strings.TrimSpace(rawID))
+			if !uuidPattern.MatchString(id) {
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.course_ids.value")
+			}
+			if _, duplicate := seenCourses[id]; duplicate {
+				return NormalizedClassSyllabus{}, invalidSyllabus("chapters.course_ids.duplicate")
+			}
+			seenCourses[id] = struct{}{}
+			courseIDs = append(courseIDs, id)
+		}
 		var weekday *int16
 		if chapter.Weekday != nil {
 			normalizedDay := strings.ToLower(strings.TrimSpace(*chapter.Weekday))
@@ -279,6 +297,7 @@ func normaliserSyllabus(input ClassSyllabusInput) (NormalizedClassSyllabus, erro
 			CompletedSubtitles:   completedSubtitles,
 			CompletedSubtitlesOn: completedSubtitlesOn,
 			AttachmentIDs:        attachmentIDs,
+			CourseIDs:            courseIDs,
 			Weekday:              weekday,
 			ScheduledOn:          scheduledOn,
 		})

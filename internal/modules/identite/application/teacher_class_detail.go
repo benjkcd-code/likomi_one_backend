@@ -22,6 +22,7 @@ type ClassChapterDetail struct {
 	CompletedSubtitles   []string
 	CompletedSubtitlesOn map[string]time.Time
 	Attachments          []ClassChapterAttachment
+	Courses              []ClassChapterCourse
 	Weekday              *int16
 	ScheduledOn          *time.Time
 }
@@ -30,6 +31,11 @@ type ClassChapterAttachment struct {
 	ID    string
 	Title string
 	Kind  string
+}
+
+type ClassChapterCourse struct {
+	ID    string
+	Title string
 }
 
 // ClassSlotDetail décrit un créneau hebdomadaire récurrent.
@@ -110,6 +116,7 @@ type ClassDetailRecord struct {
 	Chapters           []ChapterRecord
 	ScheduleSlots      []ScheduleSlotRecord
 	ChapterAttachments []ChapterAttachmentRecord
+	ChapterCourses     []ChapterCourseRecord
 	Lessons            []LessonRecord
 }
 
@@ -144,6 +151,12 @@ type ChapterAttachmentRecord struct {
 	DocumentID string
 	Title      string
 	Kind       string
+}
+
+type ChapterCourseRecord struct {
+	ChapterID string
+	CourseID  string
+	Title     string
 }
 
 type ScheduleSlotRecord struct {
@@ -280,10 +293,21 @@ func construitDetail(record ClassDetailRecord) TeacherClassDetail {
 			},
 		)
 	}
+	coursParChapitre := make(map[string][]ClassChapterCourse, len(record.ChapterCourses))
+	for _, course := range record.ChapterCourses {
+		coursParChapitre[course.ChapterID] = append(
+			coursParChapitre[course.ChapterID],
+			ClassChapterCourse{ID: course.CourseID, Title: course.Title},
+		)
+	}
 	for _, chapitre := range record.Chapters {
 		attachments := attachmentsParChapitre[chapitre.ID]
 		if attachments == nil {
 			attachments = []ClassChapterAttachment{}
+		}
+		courses := coursParChapitre[chapitre.ID]
+		if courses == nil {
+			courses = []ClassChapterCourse{}
 		}
 		chapitresParMatiere[chapitre.ClassSubjectID] = append(
 			chapitresParMatiere[chapitre.ClassSubjectID],
@@ -301,6 +325,7 @@ func construitDetail(record ClassDetailRecord) TeacherClassDetail {
 				),
 				CompletedSubtitlesOn: chapitre.CompletedSubtitlesOn,
 				Attachments:          attachments,
+				Courses:              courses,
 				Weekday:              chapitre.Weekday,
 				ScheduledOn:          chapitre.ScheduledOn,
 			},

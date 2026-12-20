@@ -67,6 +67,9 @@ func TestTeacherClassDetailHTTPRendLeDetailComplet(t *testing.T) {
 					Attachments: []application.ClassChapterAttachment{
 						{ID: "document-id", Title: "Fiche", Kind: "exercice"},
 					},
+					Courses: []application.ClassChapterCourse{
+						{ID: "course-id", Title: "Cours de biologie"},
+					},
 				},
 			},
 			Slots: []application.ClassSlotDetail{
@@ -140,6 +143,10 @@ func TestTeacherClassDetailHTTPRendLeDetailComplet(t *testing.T) {
 	attachments := chapter["attachments"].([]any)
 	if len(attachments) != 1 || attachments[0].(map[string]any)["id"] != "document-id" {
 		t.Fatalf("ressources du chapitre inattendues: %+v", chapter["attachments"])
+	}
+	courses := chapter["courses"].([]any)
+	if len(courses) != 1 || courses[0].(map[string]any)["id"] != "course-id" {
+		t.Fatalf("cours du chapitre inattendus: %+v", chapter["courses"])
 	}
 }
 

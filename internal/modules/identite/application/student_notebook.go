@@ -43,10 +43,11 @@ type StudentNotebookChapter struct {
 }
 
 type StudentNotebookCourse struct {
-	ID      string
-	Title   string
-	Content string
-	Summary string
+	ID       string
+	Title    string
+	Content  string
+	Summary  string
+	Sections []CourseSection
 }
 
 type StudentNotebookDocument struct {
@@ -128,6 +129,17 @@ func (uc *ReadStudentNotebook) Execute(
 			}
 			if notebook.Subjects[subjectIndex].Chapters[chapterIndex].Courses == nil {
 				notebook.Subjects[subjectIndex].Chapters[chapterIndex].Courses = []StudentNotebookCourse{}
+			}
+			for courseIndex := range notebook.Subjects[subjectIndex].Chapters[chapterIndex].Courses {
+				course := &notebook.Subjects[subjectIndex].Chapters[chapterIndex].Courses[courseIndex]
+				if course.Sections == nil {
+					course.Sections = []CourseSection{}
+				}
+				for sectionIndex := range course.Sections {
+					if course.Sections[sectionIndex].Blocks == nil {
+						course.Sections[sectionIndex].Blocks = []CourseBlock{}
+					}
+				}
 			}
 			if notebook.Subjects[subjectIndex].Chapters[chapterIndex].Documents == nil {
 				notebook.Subjects[subjectIndex].Chapters[chapterIndex].Documents = []StudentNotebookDocument{}
