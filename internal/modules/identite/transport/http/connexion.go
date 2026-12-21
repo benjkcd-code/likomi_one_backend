@@ -167,9 +167,13 @@ func NewTeacherCodeLoginHandler(
 
 		result, err := service.Execute(r.Context(), request.Contact, request.Code)
 		switch {
+		case errors.Is(err, application.ErrTeacherContactNotFound):
+			writeAccountError(w, stdhttp.StatusNotFound, "teacher_contact_not_found")
+			return
 		case errors.Is(err, application.ErrInvalidLoginCode),
-			errors.Is(err, application.ErrLoginCodeNotFound):
-			writeAccountError(w, stdhttp.StatusUnauthorized, "invalid_code")
+			errors.Is(err, application.ErrLoginCodeNotFound),
+			errors.Is(err, application.ErrLoginCodeExpired):
+			writeAccountError(w, stdhttp.StatusUnauthorized, "invalid_teacher_code")
 			return
 		case errors.Is(err, application.ErrInvalidLoginContact):
 			writeAccountError(w, stdhttp.StatusBadRequest, "invalid_request")

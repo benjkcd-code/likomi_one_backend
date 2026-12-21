@@ -55,9 +55,21 @@ func (uc *VerifyTeacherLoginCode) Execute(
 		return LoginResult{}, ErrInvalidLoginCode
 	}
 
+	contactUser, err := uc.repository.FindLoginUser(ctx, normalizedContact)
+	if errors.Is(err, domaine.ErrUserNotFound) {
+		return LoginResult{}, ErrTeacherContactNotFound
+	}
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if !hasTeacherRole(contactUser.Roles) {
+		return LoginResult{}, ErrTeacherContactNotFound
+	}
+
 	userID, err := uc.repository.ConsumeTeacherLoginCode(ctx, hash)
-	if errors.Is(err, ErrLoginCodeNotFound) {
-		return LoginResult{}, ErrLoginCodeNotFound
+	if errors.Is(err, ErrLoginCodeNotFound) ||
+		errors.Is(err, ErrLoginCodeExpired) {
+		return LoginResult{}, ErrInvalidLoginCode
 	}
 	if err != nil {
 		return LoginResult{}, err
@@ -65,22 +77,15 @@ func (uc *VerifyTeacherLoginCode) Execute(
 
 	user, err := uc.repository.FindLoginUserByID(ctx, userID)
 	if errors.Is(err, domaine.ErrUserNotFound) {
-		return LoginResult{}, ErrLoginCodeNotFound
+		return LoginResult{}, ErrInvalidLoginCode
 	}
 	if err != nil {
 		return LoginResult{}, err
 	}
 	if !teacherContactMatches(user, normalizedContact) {
-		return LoginResult{}, ErrLoginCodeNotFound
+		return LoginResult{}, ErrInvalidLoginCode
 	}
-	estProfesseur := false
-	for _, role := range user.Roles {
-		if role == domaine.RoleTeacher.String() {
-			estProfesseur = true
-			break
-		}
-	}
-	if !estProfesseur {
+	if !hasTeacherRole(user.Roles) {
 		return LoginResult{}, ErrTeacherRoleRequired
 	}
 
@@ -103,6 +108,15 @@ func (uc *VerifyTeacherLoginCode) Execute(
 		expires = created
 	}
 	return LoginResult{AccessToken: accessToken, ExpiresAt: expires, User: user}, nil
+}
+
+func hasTeacherRole(roles []string) bool {
+	for _, role := range roles {
+		if role == domaine.RoleTeacher.String() {
+			return true
+		}
+	}
+	return false
 }
 
 func teacherContactMatches(user LoginUser, contact string) bool {

@@ -112,6 +112,7 @@ func TestTeacherCodeLoginHTTPAcceptsContactAndCode(t *testing.T) {
 			},
 		},
 	}
+
 	handler, err := NewTeacherCodeLoginHandler(service, loginLogger())
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +130,38 @@ func TestTeacherCodeLoginHTTPAcceptsContactAndCode(t *testing.T) {
 		service.code != "EW9S-N2CD" {
 		t.Fatalf("statut=%d appels=%d contact=%q code=%q corps=%s",
 			response.Code, service.calls, service.contact, service.code, response.Body.String())
+	}
+}
+
+func TestTeacherCodeLoginHTTPMapsContactAndCodeErrors(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		err    error
+		status int
+		code   string
+	}{
+		{"contact inconnu", application.ErrTeacherContactNotFound, http.StatusNotFound, "teacher_contact_not_found"},
+		{"code incorrect", application.ErrInvalidLoginCode, http.StatusUnauthorized, "invalid_teacher_code"},
+		{"code expiré", application.ErrLoginCodeExpired, http.StatusUnauthorized, "invalid_teacher_code"},
+		{"code déjà utilisé", application.ErrLoginCodeNotFound, http.StatusUnauthorized, "invalid_teacher_code"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := &teacherCodeLoginStub{err: test.err}
+			handler, err := NewTeacherCodeLoginHandler(service, loginLogger())
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, loginRequestFor(
+				t,
+				"/api/v1/sessions/teacher",
+				`{"contact":"prof@example.test","code":"EW9S-N2CD"}`,
+			))
+			if response.Code != test.status ||
+				!strings.Contains(response.Body.String(), test.code) {
+				t.Fatalf("statut=%d corps=%s", response.Code, response.Body.String())
+			}
+		})
 	}
 }
 

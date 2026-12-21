@@ -23,11 +23,16 @@ type loginRepositoryStub struct {
 	sessionErr error
 	hash       string
 
-	teacherUserID  string
-	teacherCodeErr error
+	teacherUserID   string
+	teacherCodeErr  error
+	findUserErr     error
+	findUserContact string
 }
 
-func (s *loginRepositoryStub) FindLoginUser(context.Context, string) (LoginUser, error) {
+func (s *loginRepositoryStub) FindLoginUser(_ context.Context, contact string) (LoginUser, error) {
+	if s.findUserErr != nil && (s.findUserContact == "" || s.findUserContact == contact) {
+		return LoginUser{}, s.findUserErr
+	}
 	if s.userErr != nil {
 		return LoginUser{}, s.userErr
 	}

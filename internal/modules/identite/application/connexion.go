@@ -19,13 +19,14 @@ import (
 )
 
 var (
-	ErrInvalidLoginContact   = errors.New("le numéro de téléphone est invalide")
-	ErrInvalidLoginCode      = errors.New("le code est invalide")
-	ErrLoginCodeExpired      = errors.New("le code a expiré")
-	ErrLoginCodeNotFound     = errors.New("aucun code en attente pour ce contact")
-	ErrLoginCodeTooManyTries = errors.New("trop d'essais sur ce code")
-	ErrLoginCodeDelivery     = errors.New("l'envoi du code n'est pas configuré")
-	ErrLoginCodeRateLimited  = errors.New("trop de demandes de code pour ce contact")
+	ErrInvalidLoginContact    = errors.New("le numéro de téléphone est invalide")
+	ErrInvalidLoginCode       = errors.New("le code est invalide")
+	ErrTeacherContactNotFound = errors.New("aucun compte professeur pour ce contact")
+	ErrLoginCodeExpired       = errors.New("le code a expiré")
+	ErrLoginCodeNotFound      = errors.New("aucun code en attente pour ce contact")
+	ErrLoginCodeTooManyTries  = errors.New("trop d'essais sur ce code")
+	ErrLoginCodeDelivery      = errors.New("l'envoi du code n'est pas configuré")
+	ErrLoginCodeRateLimited   = errors.New("trop de demandes de code pour ce contact")
 )
 
 const (

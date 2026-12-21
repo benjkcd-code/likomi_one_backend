@@ -54,16 +54,29 @@ func TestTeacherLoginOuvreUneSession(t *testing.T) {
 }
 
 func TestTeacherLoginRefuseUnCodeInconnuOuMalForme(t *testing.T) {
-	repository := &loginRepositoryStub{teacherCodeErr: ErrLoginCodeNotFound}
+	repository := &loginRepositoryStub{
+		user: LoginUser{
+			ID:    "a1b2c3d4-e5f6-4711-8910-111213141516",
+			Phone: "+242057084427",
+			Roles: []string{domaine.RoleTeacher.String()},
+		},
+		teacherCodeErr: ErrLoginCodeNotFound,
+	}
 	service, _ := teacherLoginFixture(t, repository)
 
 	_, err := service.Execute(context.Background(), "+242057084427", "EW9S-N2CD")
-	if !errors.Is(err, ErrLoginCodeNotFound) {
+	if !errors.Is(err, ErrInvalidLoginCode) {
 		t.Fatalf("erreur = %v", err)
+	}
+	if repository.hash != "" {
+		t.Fatal("aucune session n'aurait dû être créée")
 	}
 	for _, code := range []string{"", "ABC", "EW9S-N2C", "EW9S-N2C1"} {
 		if _, err := service.Execute(context.Background(), "+242057084427", code); !errors.Is(err, ErrInvalidLoginCode) {
 			t.Fatalf("code %q accepté: %v", code, err)
+		}
+		if repository.hash != "" {
+			t.Fatalf("code %q aurait créé une session", code)
 		}
 	}
 }
@@ -77,6 +90,8 @@ func TestTeacherLoginRequiresMatchingContact(t *testing.T) {
 			Email: "Prof@Example.Test",
 			Roles: []string{"teacher"},
 		},
+		findUserErr:     domaine.ErrUserNotFound,
+		findUserContact: "+242057000000",
 	}
 	service, _ := teacherLoginFixture(t, repository)
 
@@ -86,7 +101,7 @@ func TestTeacherLoginRequiresMatchingContact(t *testing.T) {
 	}{
 		{contact: "057 084 427"},
 		{contact: "prof@example.test"},
-		{contact: "057000000", wantErr: ErrLoginCodeNotFound},
+		{contact: "057000000", wantErr: ErrTeacherContactNotFound},
 		{contact: "invalid", wantErr: ErrInvalidLoginContact},
 	} {
 		sessionHash := repository.hash
@@ -94,13 +109,65 @@ func TestTeacherLoginRequiresMatchingContact(t *testing.T) {
 		if !errors.Is(err, test.wantErr) {
 			t.Errorf("contact %q: erreur=%v, attendue=%v", test.contact, err, test.wantErr)
 		}
+
 		if test.wantErr != nil && repository.hash != sessionHash {
 			t.Errorf("contact %q n'aurait pas dû ouvrir de session", test.contact)
 		}
 	}
 }
 
-func TestTeacherLoginRefuseUnCompteSansRoleProfesseur(t *testing.T) {
+func TestTeacherLoginDistinguishContactAndCodeErrors(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		repository *loginRepositoryStub
+		wantErr    error
+	}{
+		{
+			name: "contact inconnu",
+			repository: &loginRepositoryStub{
+				findUserErr: domaine.ErrUserNotFound,
+			},
+			wantErr: ErrTeacherContactNotFound,
+		},
+		{
+			name: "code inconnu",
+			repository: &loginRepositoryStub{
+				user: LoginUser{
+					ID:    "a1b2c3d4-e5f6-4711-8910-111213141516",
+					Phone: "+242057084427",
+					Roles: []string{domaine.RoleTeacher.String()},
+				},
+				teacherCodeErr: ErrLoginCodeNotFound,
+			},
+			wantErr: ErrInvalidLoginCode,
+		},
+		{
+			name: "code expiré",
+			repository: &loginRepositoryStub{
+				user: LoginUser{
+					ID:    "a1b2c3d4-e5f6-4711-8910-111213141516",
+					Phone: "+242057084427",
+					Roles: []string{domaine.RoleTeacher.String()},
+				},
+				teacherCodeErr: ErrLoginCodeExpired,
+			},
+			wantErr: ErrInvalidLoginCode,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service, _ := teacherLoginFixture(t, test.repository)
+			_, err := service.Execute(context.Background(), "+242057084427", "EW9S-N2CD")
+			if !errors.Is(err, test.wantErr) {
+				t.Fatalf("erreur = %v, attendue = %v", err, test.wantErr)
+			}
+			if test.repository.hash != "" {
+				t.Fatal("aucune session n'aurait dû être créée")
+			}
+		})
+	}
+}
+
+func TestTeacherLoginRefuseUnCompteSansRoleProfesseurCommeContactIntrouvable(t *testing.T) {
 	repository := &loginRepositoryStub{
 		teacherUserID: "a1b2c3d4-e5f6-4711-8910-111213141516",
 		user: LoginUser{
@@ -112,8 +179,11 @@ func TestTeacherLoginRefuseUnCompteSansRoleProfesseur(t *testing.T) {
 	service, _ := teacherLoginFixture(t, repository)
 
 	_, err := service.Execute(context.Background(), "+242057084427", "EW9S-N2CD")
-	if !errors.Is(err, ErrTeacherRoleRequired) {
+	if !errors.Is(err, ErrTeacherContactNotFound) {
 		t.Fatalf("erreur = %v", err)
+	}
+	if repository.hash != "" {
+		t.Fatal("aucune session n'aurait dû être créée")
 	}
 }
 
