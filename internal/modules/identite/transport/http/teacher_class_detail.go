@@ -123,7 +123,8 @@ func NewTeacherClassDetailHandler(
 			return
 		case err != nil:
 			logger.Error("lecture du détail de classe indisponible",
-				"error_type", errorType(err))
+				"error_type", errorType(err),
+				"error", err)
 			writeAccountError(w, stdhttp.StatusInternalServerError, "class_unavailable")
 			return
 		}

@@ -86,16 +86,35 @@ type ClassJoinRepository interface {
 	DecideClassJoinRequest(context.Context, domaine.UserID, string, string, string) error
 }
 
-// JoinClass rattache l'élève à une classe à partir de son code.
-type JoinClass struct {
-	repository ClassJoinRepository
+type ClassJoinRealtimeBroadcaster interface {
+	PublishClassJoinAccepted(context.Context, string) error
+	PublishClassJoinRequested(context.Context, string) error
 }
 
-func NewJoinClass(repository ClassJoinRepository) (*JoinClass, error) {
+// JoinClass rattache l'élève à une classe à partir de son code.
+type JoinClass struct {
+	repository  ClassJoinRepository
+	broadcaster ClassJoinRealtimeBroadcaster
+}
+
+func NewJoinClass(
+	repository ClassJoinRepository,
+	broadcasters ...ClassJoinRealtimeBroadcaster,
+) (*JoinClass, error) {
 	if repository == nil {
 		return nil, errors.New("le repository du rattachement est requis")
 	}
-	return &JoinClass{repository: repository}, nil
+	if len(broadcasters) > 1 {
+		return nil, errors.New("un seul diffuseur Realtime peut être configuré")
+	}
+	var broadcaster ClassJoinRealtimeBroadcaster
+	if len(broadcasters) == 1 {
+		broadcaster = broadcasters[0]
+	}
+	return &JoinClass{
+		repository:  repository,
+		broadcaster: broadcaster,
+	}, nil
 }
 
 func (uc *JoinClass) Execute(ctx context.Context, joinToken, classCode string) (ClassJoinResult, error) {
@@ -129,7 +148,7 @@ func (uc *JoinClass) Execute(ctx context.Context, joinToken, classCode string) (
 	if err != nil {
 		return ClassJoinResult{}, err
 	}
-	return ClassJoinResult{
+	result := ClassJoinResult{
 		Status: outcome.Status,
 		Class: ClassSummary{
 			ID:         outcome.ClassID,
@@ -139,7 +158,16 @@ func (uc *JoinClass) Execute(ctx context.Context, joinToken, classCode string) (
 		},
 		AccessToken: accessToken,
 		ExpiresAt:   sessionExpiresAt,
-	}, nil
+	}
+	if outcome.Status == ClassMembershipPending && uc.broadcaster != nil {
+		if err := uc.broadcaster.PublishClassJoinRequested(ctx, outcome.ClassID); err != nil {
+			return ClassJoinResult{}, fmt.Errorf(
+				"diffuser la demande Realtime: %w",
+				err,
+			)
+		}
+	}
+	return result, nil
 }
 
 // ExecuteForStudent rattache une session élève déjà authentifiée sans consommer
@@ -163,7 +191,7 @@ func (uc *JoinClass) ExecuteForStudent(
 	if err != nil {
 		return ClassJoinResult{}, err
 	}
-	return ClassJoinResult{
+	result := ClassJoinResult{
 		Status: outcome.Status,
 		Class: ClassSummary{
 			ID:         outcome.ClassID,
@@ -171,7 +199,16 @@ func (uc *JoinClass) ExecuteForStudent(
 			Level:      outcome.ClassLevel,
 			SchoolName: outcome.SchoolName,
 		},
-	}, nil
+	}
+	if outcome.Status == ClassMembershipPending && uc.broadcaster != nil {
+		if err := uc.broadcaster.PublishClassJoinRequested(ctx, outcome.ClassID); err != nil {
+			return ClassJoinResult{}, fmt.Errorf(
+				"diffuser la demande Realtime: %w",
+				err,
+			)
+		}
+	}
+	return result, nil
 }
 
 // ListClassJoinRequests liste les demandes en attente d'une classe du professeur.
@@ -210,14 +247,28 @@ func (uc *ListClassJoinRequests) Execute(
 
 // DecideClassJoinRequest accepte ou refuse une demande en attente.
 type DecideClassJoinRequest struct {
-	repository ClassJoinRepository
+	repository  ClassJoinRepository
+	broadcaster ClassJoinRealtimeBroadcaster
 }
 
-func NewDecideClassJoinRequest(repository ClassJoinRepository) (*DecideClassJoinRequest, error) {
+func NewDecideClassJoinRequest(
+	repository ClassJoinRepository,
+	broadcasters ...ClassJoinRealtimeBroadcaster,
+) (*DecideClassJoinRequest, error) {
 	if repository == nil {
 		return nil, errors.New("le repository du rattachement est requis")
 	}
-	return &DecideClassJoinRequest{repository: repository}, nil
+	if len(broadcasters) > 1 {
+		return nil, errors.New("un seul diffuseur Realtime peut être configuré")
+	}
+	var broadcaster ClassJoinRealtimeBroadcaster
+	if len(broadcasters) == 1 {
+		broadcaster = broadcasters[0]
+	}
+	return &DecideClassJoinRequest{
+		repository:  repository,
+		broadcaster: broadcaster,
+	}, nil
 }
 
 func (uc *DecideClassJoinRequest) Execute(
@@ -239,11 +290,19 @@ func (uc *DecideClassJoinRequest) Execute(
 	default:
 		return ErrJoinDecisionInvalid
 	}
-	return uc.repository.DecideClassJoinRequest(
+	if err := uc.repository.DecideClassJoinRequest(
 		ctx,
 		principal.UserID(),
 		classID,
 		studentID,
 		decision,
-	)
+	); err != nil {
+		return err
+	}
+	if decision == ClassMembershipActive && uc.broadcaster != nil {
+		if err := uc.broadcaster.PublishClassJoinAccepted(ctx, studentID); err != nil {
+			return fmt.Errorf("diffuser l’acceptation Realtime: %w", err)
+		}
+	}
+	return nil
 }

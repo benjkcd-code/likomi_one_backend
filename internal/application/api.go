@@ -495,7 +495,10 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("composer le fichier d'une source: %w", err)
 	}
-	joinClass, err := identiteapplication.NewJoinClass(repository)
+	joinClass, err := identiteapplication.NewJoinClass(
+		repository,
+		dependances.Realtime,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("composer le rattachement à une classe: %w", err)
 	}
@@ -518,7 +521,10 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("composer l'endpoint des demandes: %w", err)
 	}
-	decideJoinRequest, err := identiteapplication.NewDecideClassJoinRequest(repository)
+	decideJoinRequest, err := identiteapplication.NewDecideClassJoinRequest(
+		repository,
+		dependances.Realtime,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("composer la décision de rattachement: %w", err)
 	}

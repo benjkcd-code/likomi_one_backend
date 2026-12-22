@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	stdhttp "net/http"
 	"net/http/httptest"
@@ -89,7 +90,6 @@ func TestTeacherClassDetailHTTPRendLeDetailComplet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	response := httptest.NewRecorder()
 	handler(response, classDetailRequest(t))
 
@@ -187,6 +187,7 @@ func TestTeacherClassDetailHTTPCacheUneClasseEtrangere(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		response := httptest.NewRecorder()
 		handler(response, classDetailRequest(t))
 
@@ -198,6 +199,27 @@ func TestTeacherClassDetailHTTPCacheUneClasseEtrangere(t *testing.T) {
 		if body["error"] != "class_not_found" {
 			t.Fatalf("%v: code = %q", attendu, body["error"])
 		}
+	}
+}
+
+func TestTeacherClassDetailHTTPJournaliseLaCauseInterne(t *testing.T) {
+	var logs strings.Builder
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	handler, err := NewTeacherClassDetailHandler(
+		&classDetailStub{err: errors.New("relation syllabus_chapter_courses absent")},
+		logger,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	handler(response, classDetailRequest(t))
+
+	if response.Code != stdhttp.StatusInternalServerError {
+		t.Fatalf("statut inattendu: %d", response.Code)
+	}
+	if !strings.Contains(logs.String(), "relation syllabus_chapter_courses absent") {
+		t.Fatalf("cause interne absente du journal: %s", logs.String())
 	}
 }
 

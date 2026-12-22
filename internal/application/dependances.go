@@ -29,6 +29,7 @@ type Dependances struct {
 	StockageClasseBucket   string
 	StockageLienDuree      time.Duration
 	StockageTailleMax      int64
+	Realtime               identiteapplication.ClassJoinRealtimeBroadcaster
 
 	// ExtracteurDocuments reste nil quand MISTRAL_API_KEY est absente : les
 	// routes d'import répondent 503 sans empêcher l'API de démarrer.

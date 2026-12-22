@@ -20,6 +20,7 @@ import (
 	"github.com/amarie/likomi-one-backend/internal/plateforme/base_de_donnees"
 	"github.com/amarie/likomi-one-backend/internal/plateforme/configuration"
 	"github.com/amarie/likomi-one-backend/internal/plateforme/journalisation"
+	realtimeplatform "github.com/amarie/likomi-one-backend/internal/plateforme/realtime"
 	"github.com/amarie/likomi-one-backend/internal/plateforme/sms"
 	esmsafrica "github.com/amarie/likomi-one-backend/internal/plateforme/sms/esmsafrica"
 	"github.com/amarie/likomi-one-backend/internal/plateforme/stockage"
@@ -90,6 +91,17 @@ func run() error {
 	}
 
 	var extracteur identiteapplication.ExtracteurDocuments
+	var realtime identiteapplication.ClassJoinRealtimeBroadcaster
+	if cfg.StockageActif() {
+		realtime, err = realtimeplatform.NewSupabaseBroadcaster(
+			cfg.StorageURL,
+			cfg.StorageKey,
+		)
+		if err != nil {
+			return fmt.Errorf("initialiser Supabase Realtime: %w", err)
+		}
+		logger.Info("Supabase Realtime configuré")
+	}
 	if cfg.ExtractionActive() {
 		adaptateur, err := mistral.NewOcr(
 			cfg.MistralAPIKey,
@@ -101,6 +113,7 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("initialiser l'extraction Mistral OCR: %w", err)
 		}
+
 		extracteur = adaptateur
 		logger.Info("extraction Mistral OCR configurée", "modele", cfg.MistralOCRModel)
 	} else {
@@ -121,6 +134,7 @@ func run() error {
 		StockageClasseBucket:   cfg.StorageClassFilesBucket,
 		StockageLienDuree:      cfg.StorageSignedURLTTL,
 		StockageTailleMax:      cfg.StorageMaxUpload,
+		Realtime:               realtime,
 		ExtracteurDocuments:    extracteur,
 		SourceTailleMaxPDF:     cfg.MistralOCRMaxPDF,
 		SourceTailleMaxImage:   cfg.MistralOCRMaxImage,

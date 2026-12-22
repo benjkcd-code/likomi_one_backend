@@ -33,6 +33,32 @@ type classJoinRepositoryStub struct {
 	appels           int
 }
 
+type classJoinRealtimeBroadcasterStub struct {
+	studentID      string
+	classID        string
+	acceptedCalls  int
+	requestedCalls int
+	err            error
+}
+
+func (s *classJoinRealtimeBroadcasterStub) PublishClassJoinAccepted(
+	_ context.Context,
+	studentID string,
+) error {
+	s.acceptedCalls++
+	s.studentID = studentID
+	return s.err
+}
+
+func (s *classJoinRealtimeBroadcasterStub) PublishClassJoinRequested(
+	_ context.Context,
+	classID string,
+) error {
+	s.requestedCalls++
+	s.classID = classID
+	return s.err
+}
+
 func (s *classJoinRepositoryStub) JoinClassWithToken(
 	_ context.Context,
 	tokenHash, codeHash, sessionTokenHash string,
@@ -273,6 +299,7 @@ func TestDecideClassJoinRequestAccepteEtRefuse(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		if err := service.Execute(
 			context.Background(),
 			teacherPrincipal(),
@@ -288,6 +315,53 @@ func TestDecideClassJoinRequestAccepteEtRefuse(t *testing.T) {
 		if repository.decision != "active" && repository.decision != "refused" {
 			t.Fatalf("décision transmise inattendue: %q", repository.decision)
 		}
+	}
+}
+
+func TestDecideClassJoinRequestDiffuseUneAcceptation(t *testing.T) {
+	repository := &classJoinRepositoryStub{}
+	broadcaster := &classJoinRealtimeBroadcasterStub{}
+	service, err := NewDecideClassJoinRequest(repository, broadcaster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Execute(
+		context.Background(),
+		teacherPrincipal(),
+		"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+		"11111111-2222-4333-8444-555555555555",
+		ClassMembershipActive,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if broadcaster.acceptedCalls != 1 ||
+		broadcaster.studentID != "11111111-2222-4333-8444-555555555555" {
+		t.Fatalf("diffusion inattendue: %+v", broadcaster)
+	}
+}
+
+func TestJoinClassDiffuseUneDemandeEnAttente(t *testing.T) {
+	repository := &classJoinRepositoryStub{outcome: ClassJoinOutcome{
+		Status:     ClassMembershipPending,
+		ClassID:    classeJoinID,
+		ClassName:  "3e B",
+		ClassLevel: "3e",
+		SchoolName: "Collège",
+	}}
+	broadcaster := &classJoinRealtimeBroadcasterStub{}
+	service, err := NewJoinClass(repository, broadcaster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Execute(
+		context.Background(),
+		"jeton-opaque",
+		"ab3d-7k9m",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if broadcaster.requestedCalls != 1 || broadcaster.classID != classeJoinID {
+		t.Fatalf("diffusion inattendue: %+v", broadcaster)
 	}
 }
 
