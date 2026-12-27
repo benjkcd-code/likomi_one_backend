@@ -39,6 +39,7 @@ type Configuration struct {
 
 	StorageURL              string
 	StorageKey              string
+	RealtimeKey             string
 	StorageBucket           string
 	StorageClassFilesBucket string
 	StorageSignedURLTTL     time.Duration
@@ -56,9 +57,13 @@ type Configuration struct {
 
 // Charger lit les variables d'environnement et valide les paramètres techniques.
 func Charger() (Configuration, error) {
-	port, err := intEnv("HTTP_PORT", 8080)
+	portVariable := "HTTP_PORT"
+	if _, ok := os.LookupEnv(portVariable); !ok {
+		portVariable = "PORT"
+	}
+	port, err := intEnv(portVariable, 8080)
 	if err != nil || port < 1 || port > 65535 {
-		return Configuration{}, fmt.Errorf("HTTP_PORT doit être un entier entre 1 et 65535")
+		return Configuration{}, fmt.Errorf("HTTP_PORT ou PORT doit être un entier entre 1 et 65535")
 	}
 
 	maxConns, err := int32Env("DB_MAX_CONNECTIONS", 20)
@@ -92,6 +97,7 @@ func Charger() (Configuration, error) {
 		MistralOCRBaseURL:       stringEnv("MISTRAL_OCR_BASE_URL", "https://api.mistral.ai"),
 		StorageURL:              strings.TrimSpace(os.Getenv("SUPABASE_URL")),
 		StorageKey:              strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY")),
+		RealtimeKey:             strings.TrimSpace(os.Getenv("SUPABASE_REALTIME_KEY")),
 		StorageBucket:           stringEnv("SUPABASE_STORAGE_BUCKET", "sac"),
 		StorageClassFilesBucket: stringEnv("SUPABASE_CLASS_FILES_BUCKET", "emplois_du_temps"),
 		ESMSAPIURL:              strings.TrimSpace(stringEnv("ESMS_API_URL", "https://sms.esmsafrica.io")),
@@ -106,6 +112,9 @@ func Charger() (Configuration, error) {
 	}
 	if (cfg.StorageURL == "") != (cfg.StorageKey == "") {
 		return Configuration{}, fmt.Errorf("SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY doivent être définis ensemble")
+	}
+	if cfg.RealtimeKey == "" {
+		cfg.RealtimeKey = cfg.StorageKey
 	}
 	if cfg.ESMSEnvironment != "test" && cfg.ESMSEnvironment != "live" {
 		return Configuration{}, fmt.Errorf("ESMS_ENVIRONMENT doit être test ou live")
@@ -239,6 +248,11 @@ func Charger() (Configuration, error) {
 // StockageActif indique si Supabase Storage est configuré.
 func (c Configuration) StockageActif() bool {
 	return c.StorageURL != "" && c.StorageKey != ""
+}
+
+// RealtimeActif indique si Supabase Realtime peut recevoir les événements.
+func (c Configuration) RealtimeActif() bool {
+	return c.StorageURL != "" && c.RealtimeKey != ""
 }
 
 // ExtractionActive indique si l'extraction OCR Mistral est configurée. Sans

@@ -16,6 +16,16 @@ L'API est derrière Caddy sur le port `8080`. Vérifier `http://localhost:8080/a
 
 Copier `.env.example` vers `.env`, lancer PostgreSQL localement, puis exécuter `go run ./cmd/api` ou `go run ./cmd/worker`. Les deux commandes chargent `.env` du répertoire courant au démarrage (`-env-file .env` par défaut, `-env-file ""` pour l'ignorer sans supprimer le fichier). Une variable déjà définie dans le shell reste prioritaire.
 
+## Render
+
+Le paquet exécutable de l'API est `./cmd/api` (il n'y a pas de programme Go à la racine). Pour un service Web Render configuré dans le tableau de bord, utiliser :
+
+- **Build Command** : `go build -tags netgo -ldflags '-s -w' -o app ./cmd/api`
+- **Start Command** : `./app`
+- **Health Check Path** : `/api/v1/health/live`
+
+Le fichier `render.yaml` contient ces paramètres pour les déploiements Blueprint. L'API utilise `PORT` fourni par Render sauf si `HTTP_PORT` est explicitement défini. Ajouter `DATABASE_URL` dans les variables d'environnement Render; les autres intégrations (Supabase Storage, SMS, OCR) sont facultatives.
+
 ## Supabase PostgreSQL
 
 Le backend Go se connecte directement à PostgreSQL avec `pgxpool`; il n'a pas besoin du SDK Supabase, d'une clé `anon` ni de la clé `service_role` **pour la base de données**. Le secret de base de données reste uniquement côté backend et ne doit jamais être ajouté à Flutter, au dépôt ou aux journaux. La clé `service_role` n'est utilisée que par l'adaptateur de stockage des fichiers du sac (section suivante).

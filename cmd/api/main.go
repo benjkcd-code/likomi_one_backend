@@ -92,10 +92,10 @@ func run() error {
 
 	var extracteur identiteapplication.ExtracteurDocuments
 	var realtime identiteapplication.ClassJoinRealtimeBroadcaster
-	if cfg.StockageActif() {
+	if cfg.RealtimeActif() {
 		realtime, err = realtimeplatform.NewSupabaseBroadcaster(
 			cfg.StorageURL,
-			cfg.StorageKey,
+			cfg.RealtimeKey,
 		)
 		if err != nil {
 			return fmt.Errorf("initialiser Supabase Realtime: %w", err)

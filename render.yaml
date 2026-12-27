@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: likomi-one-backend
+    runtime: go
+    buildCommand: go build -tags netgo -ldflags "-s -w" -o app ./cmd/api
+    startCommand: ./app
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: HTTP_HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        sync: false

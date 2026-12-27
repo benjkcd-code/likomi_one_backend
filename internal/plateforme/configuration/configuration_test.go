@@ -70,6 +70,23 @@ func TestChargerValeursParDefaut(t *testing.T) {
 
 }
 
+func TestChargerUtilisePORTQuandHTTP_PORTEstAbsent(t *testing.T) {
+	setESMSConfigurationDefaults(t)
+	t.Setenv("HTTP_PORT", "")
+	if err := os.Unsetenv("HTTP_PORT"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PORT", "10000")
+
+	cfg, err := Charger()
+	if err != nil {
+		t.Fatalf("Charger() erreur inattendue: %v", err)
+	}
+	if cfg.HTTPAddress() != "0.0.0.0:10000" {
+		t.Fatalf("adresse inattendue: %s", cfg.HTTPAddress())
+	}
+}
+
 func TestChargerSansAPPENVChoisitUnEnvironnementSecurise(t *testing.T) {
 	setESMSConfigurationDefaults(t)
 	previous, existed := os.LookupEnv("APP_ENV")
