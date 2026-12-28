@@ -31,6 +31,15 @@ FROM class_memberships
 WHERE class_memberships.class_id = sqlc.arg('class_id')
   AND class_memberships.student_user_id = sqlc.arg('student_user_id');
 
+-- name: ListStudentClassMemberships :many
+SELECT
+    class_memberships.class_id,
+    class_memberships.status,
+    class_memberships.requested_at
+FROM class_memberships
+WHERE class_memberships.student_user_id = sqlc.arg('student_user_id')
+ORDER BY class_memberships.requested_at DESC, class_memberships.class_id;
+
 -- name: RequestClassMembership :one
 INSERT INTO class_memberships (class_id, student_user_id, status)
 VALUES (sqlc.arg('class_id'), sqlc.arg('student_user_id'), 'pending')

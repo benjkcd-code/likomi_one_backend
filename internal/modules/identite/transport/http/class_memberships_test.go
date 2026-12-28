@@ -73,6 +73,18 @@ type classJoinListerStub struct {
 	err      error
 }
 
+type studentClassMembershipListerStub struct {
+	memberships []application.StudentClassMembership
+	err         error
+}
+
+func (s *studentClassMembershipListerStub) Execute(
+	_ context.Context,
+	_ application.Principal,
+) ([]application.StudentClassMembership, error) {
+	return s.memberships, s.err
+}
+
 func (s *classJoinListerStub) Execute(
 	_ context.Context,
 	_ application.Principal,
@@ -384,6 +396,70 @@ func TestClassJoinRequestsHTTPRefuseUneAutreClasse(t *testing.T) {
 
 	if response.Code != stdhttp.StatusForbidden {
 		t.Fatalf("statut inattendu: %d", response.Code)
+	}
+}
+
+func TestStudentClassMembershipsHTTPRetourneLesStatuts(t *testing.T) {
+	requestedAt := time.Now().UTC().Truncate(time.Second)
+	service := &studentClassMembershipListerStub{memberships: []application.StudentClassMembership{{
+		ClassID:     httpJoinClassID,
+		Status:      application.ClassMembershipPending,
+		RequestedAt: requestedAt,
+	}}}
+	handler, err := NewStudentClassMembershipsHandler(service, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(stdhttp.MethodGet, "/api/v1/students/class-memberships", nil)
+	request = request.WithContext(context.WithValue(
+		request.Context(),
+		principalContextKey{},
+		studentTestPrincipal(t),
+	))
+	response := httptest.NewRecorder()
+	handler(response, request)
+
+	if response.Code != stdhttp.StatusOK {
+		t.Fatalf("statut inattendu: %d (%s)", response.Code, response.Body.String())
+	}
+	var body struct {
+		Memberships []struct {
+			ClassID     string    `json:"class_id"`
+			Status      string    `json:"status"`
+			RequestedAt time.Time `json:"requested_at"`
+		} `json:"memberships"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("réponse illisible: %v", err)
+	}
+	if len(body.Memberships) != 1 ||
+		body.Memberships[0].ClassID != httpJoinClassID ||
+		body.Memberships[0].Status != application.ClassMembershipPending ||
+		!body.Memberships[0].RequestedAt.Equal(requestedAt) {
+		t.Fatalf("réponse inattendue: %+v", body)
+	}
+}
+
+func TestStudentClassMembershipsHTTPRefuseUneSessionSansEleve(t *testing.T) {
+	handler, err := NewStudentClassMembershipsHandler(
+		&studentClassMembershipListerStub{err: application.ErrStudentRoleRequired},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(stdhttp.MethodGet, "/api/v1/students/class-memberships", nil)
+	request = request.WithContext(context.WithValue(
+		request.Context(),
+		principalContextKey{},
+		teacherTestPrincipal(t),
+	))
+	response := httptest.NewRecorder()
+	handler(response, request)
+
+	if response.Code != stdhttp.StatusForbidden ||
+		!strings.Contains(response.Body.String(), "student_role_required") {
+		t.Fatalf("réponse inattendue: %d (%s)", response.Code, response.Body.String())
 	}
 }
 

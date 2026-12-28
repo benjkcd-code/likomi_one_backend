@@ -268,7 +268,7 @@
   const $ = (id) => document.getElementById(id);
 
   // La page admin n'existe qu'en développement; une copie statique vise l'API locale.
-  const LOCAL_API = "http://localhost:8080";
+  const LOCAL_API = "https://likomi-one-backend-mnqm.onrender.com";
   const BASE_API = (() => {
     const force = new URLSearchParams(window.location.search).get("api");
     if (force) { return force.replace(/\/+$/, ""); }

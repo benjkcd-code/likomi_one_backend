@@ -587,6 +587,12 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	if err != nil || joinOutcome.Status != application.ClassMembershipPending {
 		t.Fatalf("demande de rattachement = %+v, erreur=%v", joinOutcome, err)
 	}
+	memberships, err := repository.ListStudentClassMemberships(ctx, joinStudentID)
+	if err != nil || len(memberships) != 1 ||
+		memberships[0].ClassID != approvalClassID ||
+		memberships[0].Status != application.ClassMembershipPending {
+		t.Fatalf("statut d'adhésion en attente = %+v, erreur=%v", memberships, err)
+	}
 	pendingNotebook, err = repository.ReadStudentNotebook(ctx, joinStudentID)
 	if err != nil ||
 		pendingNotebook.Access != application.StudentNotebookAccessAwaitingTeacher ||
@@ -611,6 +617,12 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		ctx, teacherID, approvalClassID, joinStudentID.String(), application.ClassMembershipActive,
 	); err != nil {
 		t.Fatalf("le professeur doit pouvoir approuver la demande: %v", err)
+	}
+	memberships, err = repository.ListStudentClassMemberships(ctx, joinStudentID)
+	if err != nil || len(memberships) != 1 ||
+		memberships[0].ClassID != approvalClassID ||
+		memberships[0].Status != application.ClassMembershipActive {
+		t.Fatalf("statut d'adhésion après approbation = %+v, erreur=%v", memberships, err)
 	}
 	approvedNotebook, err := repository.ReadStudentNotebook(ctx, joinStudentID)
 	if err != nil ||

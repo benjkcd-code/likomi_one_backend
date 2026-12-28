@@ -182,6 +182,42 @@ func (q *Queries) ListClassJoinRequests(ctx context.Context, classID pgtype.UUID
 	return items, nil
 }
 
+const listStudentClassMemberships = `-- name: ListStudentClassMemberships :many
+SELECT
+    class_memberships.class_id,
+    class_memberships.status,
+    class_memberships.requested_at
+FROM class_memberships
+WHERE class_memberships.student_user_id = $1
+ORDER BY class_memberships.requested_at DESC, class_memberships.class_id
+`
+
+type ListStudentClassMembershipsRow struct {
+	ClassID     pgtype.UUID
+	Status      ClassMembershipStatus
+	RequestedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListStudentClassMemberships(ctx context.Context, studentUserID pgtype.UUID) ([]ListStudentClassMembershipsRow, error) {
+	rows, err := q.db.Query(ctx, listStudentClassMemberships, studentUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStudentClassMembershipsRow{}
+	for rows.Next() {
+		var i ListStudentClassMembershipsRow
+		if err := rows.Scan(&i.ClassID, &i.Status, &i.RequestedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockClassForMembershipDecision = `-- name: LockClassForMembershipDecision :one
 SELECT capacity
 FROM classes

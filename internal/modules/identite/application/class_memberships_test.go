@@ -26,6 +26,7 @@ type classJoinRepositoryStub struct {
 	sessionExpiresAt time.Time
 	sessionStudentID domaine.UserID
 	requests         []ClassJoinRequest
+	memberships      []StudentClassMembership
 	decisionErr      error
 	decision         string
 	decisionClass    string
@@ -91,6 +92,14 @@ func (s *classJoinRepositoryStub) ListClassJoinRequests(
 	s.appels++
 	s.decisionClass = classID
 	return s.requests, s.err
+}
+
+func (s *classJoinRepositoryStub) ListStudentClassMemberships(
+	_ context.Context,
+	_ domaine.UserID,
+) ([]StudentClassMembership, error) {
+	s.appels++
+	return s.memberships, s.err
 }
 
 func (s *classJoinRepositoryStub) DecideClassJoinRequest(
@@ -289,6 +298,43 @@ func TestListClassJoinRequestsRenvoieUneListeVide(t *testing.T) {
 	}
 	if demandes == nil || len(demandes) != 0 {
 		t.Fatalf("liste inattendue: %+v", demandes)
+	}
+}
+
+func TestListStudentClassMembershipsExigeLeRoleEleve(t *testing.T) {
+	repository := &classJoinRepositoryStub{}
+	service, err := NewListStudentClassMemberships(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Execute(context.Background(), teacherPrincipal()); !errors.Is(err, ErrStudentRoleRequired) {
+		t.Fatalf("Execute() = %v, attendu ErrStudentRoleRequired", err)
+	}
+	if repository.appels != 0 {
+		t.Fatal("le repository ne doit pas être appelé sans rôle élève")
+	}
+}
+
+func TestListStudentClassMembershipsRenvoieLesStatutsDeLEleve(t *testing.T) {
+	want := []StudentClassMembership{{
+		ClassID:     classeJoinID,
+		Status:      ClassMembershipPending,
+		RequestedAt: time.Now().UTC(),
+	}}
+	repository := &classJoinRepositoryStub{memberships: want}
+	service, err := NewListStudentClassMemberships(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := service.Execute(
+		context.Background(),
+		authenticatedPrincipal(testUserID, domaine.RoleStudent),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("adhésions = %+v, attendu %+v", got, want)
 	}
 }
 

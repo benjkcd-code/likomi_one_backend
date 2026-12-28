@@ -27,6 +27,10 @@ type classJoinRequestLister interface {
 	Execute(context.Context, application.Principal, string) ([]application.ClassJoinRequest, error)
 }
 
+type studentClassMembershipLister interface {
+	Execute(context.Context, application.Principal) ([]application.StudentClassMembership, error)
+}
+
 type classJoinDecider interface {
 	Execute(context.Context, application.Principal, string, string, string) error
 }
@@ -55,6 +59,16 @@ type classJoinRequestResponse struct {
 
 type classJoinRequestsResponse struct {
 	Requests []classJoinRequestResponse `json:"requests"`
+}
+
+type studentClassMembershipResponse struct {
+	ClassID     string    `json:"class_id"`
+	Status      string    `json:"status"`
+	RequestedAt time.Time `json:"requested_at"`
+}
+
+type studentClassMembershipsResponse struct {
+	Memberships []studentClassMembershipResponse `json:"memberships"`
 }
 
 // NewClassJoinHandler rattache l'élève à une classe avec un jeton de
@@ -215,6 +229,51 @@ func NewClassJoinRequestsHandler(service classJoinRequestLister, logger *slog.Lo
 				FirstName:   demande.FirstName,
 				LastName:    demande.LastName,
 				RequestedAt: demande.RequestedAt,
+			})
+		}
+		writeTeacherJSON(w, stdhttp.StatusOK, response)
+	}, nil
+}
+
+func NewStudentClassMembershipsHandler(
+	service studentClassMembershipLister,
+	logger *slog.Logger,
+) (stdhttp.HandlerFunc, error) {
+	if service == nil {
+		return nil, errors.New("le lecteur des adhésions élève est requis")
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		principal, ok := PrincipalFromContext(r.Context())
+		if !ok {
+			writeAuthError(w, stdhttp.StatusUnauthorized, "unauthorized")
+			return
+		}
+		memberships, err := service.Execute(r.Context(), principal)
+		switch {
+		case errors.Is(err, application.ErrUnauthenticated):
+			writeAuthError(w, stdhttp.StatusUnauthorized, "unauthorized")
+			return
+		case errors.Is(err, application.ErrStudentRoleRequired):
+			writeAccountError(w, stdhttp.StatusForbidden, "student_role_required")
+			return
+		case err != nil:
+			logger.Error("lecture des adhésions élève indisponible",
+				"error_type", errorType(err))
+			writeAccountError(w, stdhttp.StatusInternalServerError, "class_memberships_unavailable")
+			return
+		}
+
+		response := studentClassMembershipsResponse{
+			Memberships: make([]studentClassMembershipResponse, 0, len(memberships)),
+		}
+		for _, membership := range memberships {
+			response.Memberships = append(response.Memberships, studentClassMembershipResponse{
+				ClassID:     membership.ClassID,
+				Status:      membership.Status,
+				RequestedAt: membership.RequestedAt,
 			})
 		}
 		writeTeacherJSON(w, stdhttp.StatusOK, response)

@@ -533,6 +533,58 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErreurAPI"
+  /students/class-memberships:
+    get:
+      summary: Liste les statuts d'adhésion de l'élève authentifié
+      description: >
+        Renvoie uniquement les identifiants de classe, statuts et dates de
+        demande de l'élève connecté. Peut être interrogé périodiquement pour
+        actualiser une demande pending sans en créer une nouvelle.
+      operationId: listStudentClassMemberships
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Statuts des adhésions de l'élève.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memberships]
+                properties:
+                  memberships:
+                    type: array
+                    items:
+                      type: object
+                      required: [class_id, status, requested_at]
+                      properties:
+                        class_id:
+                          type: string
+                          format: uuid
+                        status:
+                          type: string
+                          enum: [pending, active, refused]
+                        requested_at:
+                          type: string
+                          format: date-time
+        "401":
+          description: Session absente ou invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte n'est pas un élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: Lecture des adhésions impossible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
   /teachers/classes/{classId}/join-requests:
     get:
       summary: Liste les demandes d'accès en attente d'une classe

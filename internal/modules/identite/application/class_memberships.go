@@ -69,6 +69,12 @@ type ClassJoinRequest struct {
 	RequestedAt time.Time
 }
 
+type StudentClassMembership struct {
+	ClassID     string
+	Status      string
+	RequestedAt time.Time
+}
+
 // ClassJoinRepository porte le rattachement et la validation des demandes.
 type ClassJoinRepository interface {
 	// JoinClassWithToken consomme le jeton de rattachement, crée ou réactive
@@ -82,6 +88,7 @@ type ClassJoinRepository interface {
 		time.Time,
 	) (ClassJoinOutcome, error)
 	JoinClassWithSession(context.Context, domaine.UserID, string) (ClassJoinOutcome, error)
+	ListStudentClassMemberships(context.Context, domaine.UserID) ([]StudentClassMembership, error)
 	ListClassJoinRequests(context.Context, domaine.UserID, string) ([]ClassJoinRequest, error)
 	DecideClassJoinRequest(context.Context, domaine.UserID, string, string, string) error
 }
@@ -209,6 +216,39 @@ func (uc *JoinClass) ExecuteForStudent(
 		}
 	}
 	return result, nil
+}
+
+type ListStudentClassMemberships struct {
+	repository ClassJoinRepository
+}
+
+func NewListStudentClassMemberships(
+	repository ClassJoinRepository,
+) (*ListStudentClassMemberships, error) {
+	if repository == nil {
+		return nil, errors.New("le repository des adhésions élève est requis")
+	}
+	return &ListStudentClassMemberships{repository: repository}, nil
+}
+
+func (uc *ListStudentClassMemberships) Execute(
+	ctx context.Context,
+	principal Principal,
+) ([]StudentClassMembership, error) {
+	if !principal.IsAuthenticated() {
+		return nil, ErrUnauthenticated
+	}
+	if !principal.HasRole(domaine.RoleStudent) {
+		return nil, ErrStudentRoleRequired
+	}
+	memberships, err := uc.repository.ListStudentClassMemberships(ctx, principal.UserID())
+	if err != nil {
+		return nil, err
+	}
+	if memberships == nil {
+		memberships = []StudentClassMembership{}
+	}
+	return memberships, nil
 }
 
 // ListClassJoinRequests liste les demandes en attente d'une classe du professeur.

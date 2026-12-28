@@ -86,6 +86,33 @@ func (r *Repository) JoinClassWithSession(
 	return outcome, nil
 }
 
+func (r *Repository) ListStudentClassMemberships(
+	ctx context.Context,
+	studentID domaine.UserID,
+) ([]application.StudentClassMembership, error) {
+	studentUUID, err := uuidValue(studentID.String())
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.queries.ListStudentClassMemberships(ctx, studentUUID)
+	if err != nil {
+		return nil, fmt.Errorf("lister les adhésions de l'élève: %w", err)
+	}
+	memberships := make([]application.StudentClassMembership, 0, len(rows))
+	for _, row := range rows {
+		classID, err := uuidString(row.ClassID)
+		if err != nil {
+			return nil, fmt.Errorf("convertir l'identifiant de la classe: %w", err)
+		}
+		memberships = append(memberships, application.StudentClassMembership{
+			ClassID:     classID,
+			Status:      string(row.Status),
+			RequestedAt: row.RequestedAt.Time,
+		})
+	}
+	return memberships, nil
+}
+
 func joinStudentToClass(
 	ctx context.Context,
 	queries *genere.Queries,
