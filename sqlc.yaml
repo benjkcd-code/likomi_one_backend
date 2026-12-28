@@ -5,6 +5,7 @@ sql:
     queries:
       - "bd/requetes/identite"
       - "bd/requetes/famille"
+      - "bd/requetes/communication"
     gen:
       go:
         package: "genere"

@@ -20,6 +20,7 @@ type Querier interface {
 	ConsumeStudentJoinToken(ctx context.Context, tokenHash string) (pgtype.UUID, error)
 	ConsumeTeacherLoginCode(ctx context.Context, codeHash string) (pgtype.UUID, error)
 	CountActiveClassMemberships(ctx context.Context, classID pgtype.UUID) (int64, error)
+	CountStudentUnreadClassAnnouncements(ctx context.Context, studentUserID pgtype.UUID) (int64, error)
 	CourseOwnedByTeacher(ctx context.Context, arg CourseOwnedByTeacherParams) (bool, error)
 	CreateAdminTeacherRegistrationCode(ctx context.Context, arg CreateAdminTeacherRegistrationCodeParams) error
 	CreateAssessmentTopic(ctx context.Context, arg CreateAssessmentTopicParams) error
@@ -116,6 +117,7 @@ type Querier interface {
 	ListUserSessions(ctx context.Context, userID pgtype.UUID) ([]ListUserSessionsRow, error)
 	LockClassForMembershipDecision(ctx context.Context, classID pgtype.UUID) (pgtype.Int4, error)
 	MarkSacDocumentsSynced(ctx context.Context, ownerUserID pgtype.UUID) (int64, error)
+	MarkStudentClassAnnouncementRead(ctx context.Context, arg MarkStudentClassAnnouncementReadParams) (pgtype.UUID, error)
 	ReadStudentNotebook(ctx context.Context, studentUserID pgtype.UUID) ([]ReadStudentNotebookRow, error)
 	RegenerateTeacherClassJoinCode(ctx context.Context, arg RegenerateTeacherClassJoinCodeParams) (RegenerateTeacherClassJoinCodeRow, error)
 	RenameSacPlaylist(ctx context.Context, arg RenameSacPlaylistParams) (int64, error)

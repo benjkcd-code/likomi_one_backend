@@ -7,6 +7,10 @@ import (
 	"time"
 
 	"github.com/amarie/likomi-one-backend/internal/commun/horloge"
+	communication "github.com/amarie/likomi-one-backend/internal/modules/communication"
+	communicationapplication "github.com/amarie/likomi-one-backend/internal/modules/communication/application"
+	communicationpostgres "github.com/amarie/likomi-one-backend/internal/modules/communication/infrastructure/postgres"
+	communicationhttp "github.com/amarie/likomi-one-backend/internal/modules/communication/transport/http"
 	famille "github.com/amarie/likomi-one-backend/internal/modules/famille"
 	familleapplication "github.com/amarie/likomi-one-backend/internal/modules/famille/application"
 	famillepostgres "github.com/amarie/likomi-one-backend/internal/modules/famille/infrastructure/postgres"
@@ -69,6 +73,41 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	requireSession, err := identitehttp.RequireSession(sessionAuthenticator, dependances.Journal)
 	if err != nil {
 		return nil, fmt.Errorf("composer la protection du tableau de bord professeur: %w", err)
+	}
+	communicationRepository, err := communicationpostgres.NewRepository(dependances.BaseDeDonnees)
+	if err != nil {
+		return nil, fmt.Errorf("composer le repository communication: %w", err)
+	}
+	communicationModule, err := communication.New(communication.Dependencies{
+		ClassAnnouncements: communicationRepository,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("composer le module communication: %w", err)
+	}
+	resolveStudentActor := func(r *http.Request) (communicationapplication.StudentActor, bool) {
+		principal, ok := identitehttp.PrincipalFromContext(r.Context())
+		if !ok {
+			return communicationapplication.StudentActor{}, false
+		}
+		roles := principal.Roles()
+		roleNames := make([]string, 0, len(roles))
+		for _, role := range roles {
+			roleNames = append(roleNames, role.String())
+		}
+		return communicationapplication.StudentActor{
+			UserID: principal.UserID().String(),
+			Roles:  roleNames,
+		}, true
+	}
+	countUnreadClassAnnouncementsHandler, markClassAnnouncementReadHandler, err :=
+		communicationhttp.NewStudentClassAnnouncementHandlers(
+			communicationModule.CountStudentUnreadClassAnnouncements(),
+			communicationModule.MarkStudentClassAnnouncementRead(),
+			resolveStudentActor,
+			dependances.Journal,
+		)
+	if err != nil {
+		return nil, fmt.Errorf("composer les endpoints des annonces élève: %w", err)
 	}
 	familyRepository, err := famillepostgres.NewRepository(dependances.BaseDeDonnees)
 	if err != nil {
@@ -338,7 +377,10 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("composer l'endpoint de création de contrôle: %w", err)
 	}
-	createTeacherAnnouncement, err := identiteapplication.NewCreateTeacherAnnouncement(repository)
+	createTeacherAnnouncement, err := identiteapplication.NewCreateTeacherAnnouncement(
+		repository,
+		dependances.AnnouncementRealtime,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("composer la création d'annonce: %w", err)
 	}
@@ -857,6 +899,14 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	handler.Get(
 		"/api/v1/students/me/agenda",
 		requireSession(http.HandlerFunc(listStudentAgendaHandler)).ServeHTTP,
+	)
+	handler.Get(
+		"/api/v1/students/me/class-announcements/unread-count",
+		requireSession(countUnreadClassAnnouncementsHandler).ServeHTTP,
+	)
+	handler.Post(
+		"/api/v1/students/me/class-announcements/{announcementId}/read",
+		requireSession(markClassAnnouncementReadHandler).ServeHTTP,
 	)
 	handler.Get(
 		"/api/v1/students/me/notes",

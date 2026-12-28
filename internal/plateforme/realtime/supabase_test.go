@@ -88,3 +88,34 @@ func TestSupabaseBroadcasterPublieUneDemande(t *testing.T) {
 		t.Fatalf("chemin inattendu: %q", receivedPath)
 	}
 }
+
+func TestSupabaseBroadcasterPublieUneAnnonceDeClasse(t *testing.T) {
+	var receivedPath string
+	var receivedPayload map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedPath = r.URL.EscapedPath()
+		if err := json.NewDecoder(r.Body).Decode(&receivedPayload); err != nil {
+			t.Errorf("décoder le message: %v", err)
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+
+	broadcaster, err := NewSupabaseBroadcaster(server.URL, "test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := broadcaster.PublishClassAnnouncement(
+		context.Background(),
+		"11111111-2222-4333-8444-555555555555",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if receivedPath != "/realtime/v1/api/broadcast/class:11111111-2222-4333-8444-555555555555:announcements/events/class_announcement_published" {
+		t.Fatalf("chemin inattendu: %q", receivedPath)
+	}
+	if len(receivedPayload) != 0 {
+		t.Fatalf("l’événement ne doit contenir aucune donnée de l’annonce: %+v", receivedPayload)
+	}
+}

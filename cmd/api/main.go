@@ -92,14 +92,17 @@ func run() error {
 
 	var extracteur identiteapplication.ExtracteurDocuments
 	var realtime identiteapplication.ClassJoinRealtimeBroadcaster
+	var announcementRealtime identiteapplication.TeacherAnnouncementRealtimeBroadcaster
 	if cfg.RealtimeActif() {
-		realtime, err = realtimeplatform.NewSupabaseBroadcaster(
+		broadcaster, broadcasterErr := realtimeplatform.NewSupabaseBroadcaster(
 			cfg.StorageURL,
 			cfg.RealtimeKey,
 		)
-		if err != nil {
-			return fmt.Errorf("initialiser Supabase Realtime: %w", err)
+		if broadcasterErr != nil {
+			return fmt.Errorf("initialiser Supabase Realtime: %w", broadcasterErr)
 		}
+		realtime = broadcaster
+		announcementRealtime = broadcaster
 		logger.Info("Supabase Realtime configuré")
 	}
 	if cfg.ExtractionActive() {
@@ -135,6 +138,7 @@ func run() error {
 		StockageLienDuree:      cfg.StorageSignedURLTTL,
 		StockageTailleMax:      cfg.StorageMaxUpload,
 		Realtime:               realtime,
+		AnnouncementRealtime:   announcementRealtime,
 		ExtracteurDocuments:    extracteur,
 		SourceTailleMaxPDF:     cfg.MistralOCRMaxPDF,
 		SourceTailleMaxImage:   cfg.MistralOCRMaxImage,

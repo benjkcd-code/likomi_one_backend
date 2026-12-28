@@ -2774,6 +2774,91 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErreurAPI"
+  /students/me/class-announcements/unread-count:
+    get:
+      summary: Compte les annonces de classe non lues de l'élève connecté
+      description: >
+        Le décompte ne comprend que les annonces actuellement visibles,
+        ciblées vers l'élève et sans lecture enregistrée dans news_reads.
+      operationId: countStudentUnreadClassAnnouncements
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Nombre d'annonces de classe non lues.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - count
+                properties:
+                  count:
+                    type: integer
+                    format: int64
+                    minimum: 0
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: Le compteur d'annonces non lues est indisponible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/class-announcements/{announcementId}/read:
+    post:
+      summary: Marque une annonce de classe comme lue par l'élève connecté
+      description: >
+        La lecture est idempotente. Seules les annonces actuellement visibles
+        qui ciblent directement l'élève ou une de ses classes actives sont
+        marquées comme lues.
+      operationId: markStudentClassAnnouncementRead
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: announcementId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: L'annonce est enregistrée comme lue.
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: L'annonce n'existe pas, n'est pas active ou ne cible pas cet élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: L'enregistrement de la lecture est indisponible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
   /students/me/homework/{homeworkId}:
     patch:
       summary: Met à jour l'état d'un devoir de l'élève connecté

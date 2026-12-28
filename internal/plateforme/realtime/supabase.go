@@ -61,6 +61,18 @@ func (b *SupabaseBroadcaster) PublishClassJoinRequested(
 	)
 }
 
+func (b *SupabaseBroadcaster) PublishClassAnnouncement(
+	ctx context.Context,
+	classID string,
+) error {
+	return b.publish(
+		ctx,
+		"class:"+classID+":announcements",
+		"class_announcement_published",
+		`{}`,
+	)
+}
+
 func (b *SupabaseBroadcaster) publish(
 	ctx context.Context,
 	topic string,

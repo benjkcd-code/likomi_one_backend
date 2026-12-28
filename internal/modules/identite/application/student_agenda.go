@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -201,6 +202,10 @@ type TeacherAgendaWriter interface {
 	) (string, error)
 }
 
+type TeacherAnnouncementRealtimeBroadcaster interface {
+	PublishClassAnnouncement(context.Context, string) error
+}
+
 type CreateTeacherHomework struct {
 	writer TeacherAgendaWriter
 }
@@ -290,14 +295,25 @@ func (uc *CreateTeacherAssessment) Execute(
 }
 
 type CreateTeacherAnnouncement struct {
-	writer TeacherAgendaWriter
+	writer      TeacherAgendaWriter
+	broadcaster TeacherAnnouncementRealtimeBroadcaster
 }
 
-func NewCreateTeacherAnnouncement(writer TeacherAgendaWriter) (*CreateTeacherAnnouncement, error) {
+func NewCreateTeacherAnnouncement(
+	writer TeacherAgendaWriter,
+	broadcasters ...TeacherAnnouncementRealtimeBroadcaster,
+) (*CreateTeacherAnnouncement, error) {
 	if writer == nil {
 		return nil, errors.New("l'enregistreur de l'annonce est requis")
 	}
-	return &CreateTeacherAnnouncement{writer: writer}, nil
+	if len(broadcasters) > 1 {
+		return nil, errors.New("un seul diffuseur Realtime peut être configuré")
+	}
+	var broadcaster TeacherAnnouncementRealtimeBroadcaster
+	if len(broadcasters) == 1 {
+		broadcaster = broadcasters[0]
+	}
+	return &CreateTeacherAnnouncement{writer: writer, broadcaster: broadcaster}, nil
 }
 
 func (uc *CreateTeacherAnnouncement) Execute(
@@ -320,7 +336,16 @@ func (uc *CreateTeacherAnnouncement) Execute(
 		!validAnnouncementDuration(input.DisplayDurationHours) {
 		return "", ErrInvalidTeacherAgendaItem
 	}
-	return uc.writer.CreateTeacherAnnouncement(ctx, principal.UserID(), input)
+	id, err := uc.writer.CreateTeacherAnnouncement(ctx, principal.UserID(), input)
+	if err != nil {
+		return "", err
+	}
+	if input.ToStudents && uc.broadcaster != nil {
+		if err := uc.broadcaster.PublishClassAnnouncement(ctx, input.ClassID); err != nil {
+			return "", fmt.Errorf("diffuser la publication Realtime: %w", err)
+		}
+	}
+	return id, nil
 }
 
 func validAnnouncementDuration(hours int) bool {

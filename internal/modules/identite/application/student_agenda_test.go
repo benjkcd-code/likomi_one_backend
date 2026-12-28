@@ -145,6 +145,21 @@ type teacherAgendaWriterStub struct {
 	err          error
 }
 
+type teacherAnnouncementRealtimeStub struct {
+	classID string
+	calls   int
+	err     error
+}
+
+func (s *teacherAnnouncementRealtimeStub) PublishClassAnnouncement(
+	_ context.Context,
+	classID string,
+) error {
+	s.calls++
+	s.classID = classID
+	return s.err
+}
+
 func (s *teacherAgendaWriterStub) CreateTeacherHomework(
 	_ context.Context,
 	_ domaine.UserID,
@@ -231,7 +246,8 @@ func TestCreateTeacherAssessmentAndAnnouncementValidate(t *testing.T) {
 		t.Fatalf("contrôle inattendu: id=%q err=%v input=%+v", id, err, writer.assessment)
 	}
 
-	announcementService, err := NewCreateTeacherAnnouncement(writer)
+	broadcaster := &teacherAnnouncementRealtimeStub{}
+	announcementService, err := NewCreateTeacherAnnouncement(writer, broadcaster)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,6 +277,9 @@ func TestCreateTeacherAssessmentAndAnnouncementValidate(t *testing.T) {
 	); err != nil {
 		t.Fatalf("annonce valide refusée: %v", err)
 	}
+	if broadcaster.calls != 1 || broadcaster.classID != agendaClassID {
+		t.Fatalf("annonce non diffusée à la classe: %+v", broadcaster)
+	}
 	if _, err := announcementService.Execute(
 		context.Background(),
 		teacherPrincipal(),
@@ -276,6 +295,9 @@ func TestCreateTeacherAssessmentAndAnnouncementValidate(t *testing.T) {
 		writer.announcement.ToStudents ||
 		writer.announcement.DisplayDurationHours != 336 {
 		t.Fatalf("annonce parents/durée inattendue: err=%v input=%+v", err, writer.announcement)
+	}
+	if broadcaster.calls != 1 {
+		t.Fatalf("une annonce destinée uniquement aux parents a été diffusée aux élèves: %+v", broadcaster)
 	}
 	for _, invalid := range []TeacherAnnouncementInput{
 		{
