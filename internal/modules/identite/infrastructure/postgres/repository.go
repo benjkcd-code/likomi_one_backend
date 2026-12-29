@@ -48,6 +48,7 @@ var (
 	_ application.RoleRepository              = (*Repository)(nil)
 	_ application.PreferencesRepository       = (*Repository)(nil)
 	_ application.SessionRepository           = (*Repository)(nil)
+	_ application.StudentFeedReader           = (*Repository)(nil)
 	_ application.AdminCatalogReader          = (*Repository)(nil)
 
 	_ application.AdminTeacherRegistrationCodeWriter = (*Repository)(nil)

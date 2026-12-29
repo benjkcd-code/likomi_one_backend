@@ -109,6 +109,27 @@ func (r *Repository) CreateSacDocument(
 	if err != nil {
 		return application.SacDocument{}, fmt.Errorf("enregistrer le document du sac: %w", err)
 	}
+	if classUUID.Valid {
+		if err := touchClassFeedVersionTx(
+			ctx,
+			tx,
+			classUUID,
+			application.FeedScopeDocuments,
+		); err != nil {
+			return application.SacDocument{}, fmt.Errorf("incrémenter la révision des documents: %w", err)
+		}
+		if err := addClassFeedAlertTx(
+			ctx,
+			tx,
+			classUUID,
+			row.ID,
+			"document",
+			"Un nouveau document est disponible : "+input.Title+".",
+			nil,
+		); err != nil {
+			return application.SacDocument{}, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return application.SacDocument{}, fmt.Errorf("valider le document du sac: %w", err)
 	}
@@ -144,7 +165,13 @@ func (r *Repository) UpdateSacDocumentText(
 	if err != nil {
 		return application.ErrSacDocumentNotFound
 	}
-	updated, err := r.queries.UpdateSacDocumentText(ctx, genere.UpdateSacDocumentTextParams{
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("ouvrir la transaction de modification du document: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	queries := r.queries.WithTx(tx)
+	updated, err := queries.UpdateSacDocumentText(ctx, genere.UpdateSacDocumentTextParams{
 		Content:     content,
 		Summary:     summary,
 		DocumentID:  documentUUID,
@@ -155,6 +182,12 @@ func (r *Repository) UpdateSacDocumentText(
 	}
 	if updated == 0 {
 		return application.ErrSacDocumentNotFound
+	}
+	if err := touchSacDocumentClassesTx(ctx, tx, documentUUID); err != nil {
+		return fmt.Errorf("incrémenter la révision des documents: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("valider la modification du document: %w", err)
 	}
 	return nil
 }
@@ -191,6 +224,9 @@ func (r *Repository) DeleteSacDocument(
 	defer func() { _ = tx.Rollback(ctx) }()
 	queries := r.queries.WithTx(tx)
 
+	if err := addSacDocumentTombstonesTx(ctx, tx, documentUUID); err != nil {
+		return application.SacFileReference{}, fmt.Errorf("enregistrer la suppression du document: %w", err)
+	}
 	deleted, err := queries.DeleteSacDocument(ctx, genere.DeleteSacDocumentParams{
 		DocumentID:  documentUUID,
 		OwnerUserID: ownerUUID,
@@ -223,9 +259,33 @@ func (r *Repository) MarkSacDocumentsSynced(
 	if err != nil {
 		return 0, err
 	}
-	count, err := r.queries.MarkSacDocumentsSynced(ctx, ownerUUID)
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("ouvrir la transaction de synchronisation des documents: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	classIDs, err := listUnsyncedSacDocumentClassesTx(ctx, tx, ownerUUID)
+	if err != nil {
+		return 0, fmt.Errorf("lire les classes des documents en attente: %w", err)
+	}
+	count, err := r.queries.WithTx(tx).MarkSacDocumentsSynced(ctx, ownerUUID)
 	if err != nil {
 		return 0, fmt.Errorf("marquer les documents du sac en ligne: %w", err)
+	}
+	if count > 0 {
+		for _, classID := range classIDs {
+			if err := touchClassFeedVersionTx(
+				ctx,
+				tx,
+				classID,
+				application.FeedScopeDocuments,
+			); err != nil {
+				return 0, fmt.Errorf("incrémenter la révision des documents synchronisés: %w", err)
+			}
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("valider la synchronisation des documents: %w", err)
 	}
 	return count, nil
 }

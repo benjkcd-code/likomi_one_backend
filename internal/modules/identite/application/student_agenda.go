@@ -37,6 +37,8 @@ type StudentAgendaTopic struct {
 type StudentAgendaEvent struct {
 	ID        string
 	Type      string
+	ClassID   string
+	ClassIDs  []string
 	Kind      string
 	Subject   string
 	Title     string
@@ -52,6 +54,7 @@ type StudentAgendaEvent struct {
 
 type StudentAgendaHomework struct {
 	ID           string
+	ClassID      string
 	Subject      string
 	Title        string
 	Instructions string

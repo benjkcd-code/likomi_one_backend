@@ -95,6 +95,7 @@ func (r *Repository) ReplaceTeacherClassSacDocuments(
 		return fmt.Errorf("lire les matières des documents associés: %w", err)
 	}
 	subjectIDs := make(map[string]pgtype.UUID)
+	oldDocumentIDs := make(map[pgtype.UUID]struct{})
 	for rows.Next() {
 		var documentUUID pgtype.UUID
 		var subjectUUID pgtype.UUID
@@ -102,6 +103,7 @@ func (r *Repository) ReplaceTeacherClassSacDocuments(
 			rows.Close()
 			return fmt.Errorf("lire la matière d'un document associé: %w", err)
 		}
+		oldDocumentIDs[documentUUID] = struct{}{}
 		if subjectUUID.Valid {
 			documentID, err := uuidString(documentUUID)
 			if err != nil {
@@ -116,6 +118,14 @@ func (r *Repository) ReplaceTeacherClassSacDocuments(
 		return fmt.Errorf("parcourir les matières des documents associés: %w", err)
 	}
 	rows.Close()
+	newDocumentIDs := make(map[pgtype.UUID]struct{}, len(documentIDs))
+	for _, id := range documentIDs {
+		documentUUID, err := uuidValue(id)
+		if err != nil {
+			return application.ErrInvalidSacDocument
+		}
+		newDocumentIDs[documentUUID] = struct{}{}
+	}
 
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM class_sac_documents
@@ -144,6 +154,43 @@ func (r *Repository) ReplaceTeacherClassSacDocuments(
 		if result.RowsAffected() == 0 {
 			return application.ErrSacDocumentNotFound
 		}
+		if err := removeClassFeedTombstoneTx(
+			ctx,
+			tx,
+			classUUID,
+			application.FeedScopeDocuments,
+			documentUUID,
+		); err != nil {
+			return fmt.Errorf("réactiver un document de classe: %w", err)
+		}
+	}
+	for documentUUID := range oldDocumentIDs {
+		if _, remains := newDocumentIDs[documentUUID]; remains {
+			continue
+		}
+		referenced, err := syllabusDocumentReferencedInClassTx(ctx, tx, classUUID, documentUUID)
+		if err != nil {
+			return err
+		}
+		if !referenced {
+			if err := addClassFeedTombstoneTx(
+				ctx,
+				tx,
+				classUUID,
+				application.FeedScopeDocuments,
+				documentUUID,
+			); err != nil {
+				return fmt.Errorf("enregistrer le retrait d'un document de classe: %w", err)
+			}
+		}
+	}
+	if err := touchClassFeedVersionTx(
+		ctx,
+		tx,
+		classUUID,
+		application.FeedScopeDocuments,
+	); err != nil {
+		return fmt.Errorf("incrémenter la révision des documents: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("valider les documents associés à la classe: %w", err)
@@ -245,6 +292,14 @@ func (r *Repository) ReplaceTeacherClassSubjectSacDocumentIDs(
 		if result.RowsAffected() == 0 {
 			return application.ErrSacDocumentNotFound
 		}
+	}
+	if err := touchClassFeedVersionTx(
+		ctx,
+		tx,
+		classUUID,
+		application.FeedScopeDocuments,
+	); err != nil {
+		return fmt.Errorf("incrémenter la révision des documents de matière: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("valider les documents de la matière: %w", err)

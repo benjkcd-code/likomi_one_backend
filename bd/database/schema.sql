@@ -122,6 +122,8 @@ CREATE TABLE class_teachers (
     PRIMARY KEY (class_id, teacher_user_id)
 );
 
+CREATE SEQUENCE class_membership_feed_revision_seq;
+
 CREATE TABLE class_memberships (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     class_id uuid NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
@@ -130,14 +132,77 @@ CREATE TABLE class_memberships (
     requested_at timestamptz NOT NULL DEFAULT now(),
     decided_at timestamptz,
     decided_by uuid REFERENCES users(id) ON DELETE SET NULL,
+    feed_revision bigint NOT NULL DEFAULT nextval('class_membership_feed_revision_seq'),
     UNIQUE (class_id, student_user_id)
 );
+
+ALTER SEQUENCE class_membership_feed_revision_seq
+    OWNED BY class_memberships.feed_revision;
 
 CREATE INDEX class_memberships_student_idx
     ON class_memberships (student_user_id, status);
 CREATE INDEX class_memberships_requests_idx
     ON class_memberships (class_id, requested_at)
     WHERE status = 'pending';
+
+CREATE TABLE class_feed_versions (
+    class_id uuid NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    scope text NOT NULL CHECK (scope IN ('notes', 'documents', 'chapters', 'agenda')),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (class_id, scope)
+);
+
+CREATE INDEX class_feed_versions_class_idx
+    ON class_feed_versions (class_id);
+
+CREATE TABLE class_feed_tombstones (
+    class_id uuid NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    scope text NOT NULL CHECK (scope IN ('notes', 'documents', 'chapters', 'agenda')),
+    entity_id uuid NOT NULL,
+    deleted_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (class_id, scope, entity_id)
+);
+
+CREATE INDEX class_feed_tombstones_class_scope_deleted_idx
+    ON class_feed_tombstones (class_id, scope, deleted_at DESC);
+
+CREATE SEQUENCE class_feed_alert_cursor_seq;
+
+CREATE TABLE class_feed_alerts (
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    cursor bigint NOT NULL DEFAULT nextval('class_feed_alert_cursor_seq'),
+    class_id uuid NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    entity_id uuid NOT NULL,
+    type text NOT NULL CHECK (type IN (
+        'note', 'chapter', 'document', 'homework', 'assessment',
+        'announcement', 'room_change', 'schedule_change'
+    )),
+    message text NOT NULL CHECK (BTRIM(message) <> ''),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    available_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (class_id, id)
+);
+
+ALTER SEQUENCE class_feed_alert_cursor_seq
+    OWNED BY class_feed_alerts.cursor;
+
+CREATE UNIQUE INDEX class_feed_alerts_cursor_idx
+    ON class_feed_alerts (cursor);
+
+CREATE INDEX class_feed_alerts_class_available_idx
+    ON class_feed_alerts (class_id, available_at, created_at DESC);
+
+CREATE TABLE class_feed_transitions (
+    class_id uuid NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    entity_id uuid NOT NULL,
+    transition_at timestamptz NOT NULL,
+    transition_type text NOT NULL CHECK (transition_type IN ('start', 'expire')),
+    PRIMARY KEY (class_id, entity_id, transition_at, transition_type)
+);
+
+CREATE INDEX class_feed_transitions_due_idx
+    ON class_feed_transitions (transition_at);
 
 CREATE TABLE class_subjects (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -474,6 +539,10 @@ CREATE TABLE news (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE INDEX news_expires_at_idx
+    ON news (expires_at)
+    WHERE expires_at IS NOT NULL;
+
 CREATE TABLE news_targets (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     news_id uuid NOT NULL REFERENCES news(id) ON DELETE CASCADE,
@@ -485,6 +554,90 @@ CREATE TABLE news_targets (
 
 CREATE INDEX news_targets_class_idx ON news_targets (class_id) WHERE class_id IS NOT NULL;
 CREATE INDEX news_targets_user_idx ON news_targets (user_id) WHERE user_id IS NOT NULL;
+
+CREATE FUNCTION record_class_feed_announcement_alert()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    announcement record;
+BEGIN
+    IF NEW.class_id IS NULL OR (NEW.role IS NOT NULL AND NEW.role <> 'student') THEN
+        RETURN NEW;
+    END IF;
+
+    PERFORM pg_advisory_xact_lock(645213, 1);
+
+    SELECT id, kind, title, body, starts_at
+    INTO announcement
+    FROM news
+    WHERE id = NEW.news_id;
+
+    IF NOT FOUND THEN
+        RETURN NEW;
+    END IF;
+
+    INSERT INTO class_feed_alerts (
+        id, class_id, entity_id, type, message, available_at
+    )
+    VALUES (
+        announcement.id,
+        NEW.class_id,
+        announcement.id,
+        CASE WHEN announcement.kind = 'room_change'
+             THEN 'room_change' ELSE 'announcement' END,
+        CONCAT_WS(
+            ' — ',
+            NULLIF(BTRIM(announcement.title), ''),
+            NULLIF(BTRIM(announcement.body), '')
+        ),
+        COALESCE(announcement.starts_at, now())
+    )
+    ON CONFLICT (class_id, id) DO NOTHING;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER news_target_class_feed_alert_trigger
+AFTER INSERT ON news_targets
+FOR EACH ROW
+EXECUTE FUNCTION record_class_feed_announcement_alert();
+
+CREATE FUNCTION activate_class_feed_announcement_alert()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF OLD.transition_type <> 'start' THEN
+        RETURN OLD;
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM news
+        JOIN news_targets
+          ON news_targets.news_id = news.id
+         AND news_targets.class_id = OLD.class_id
+         AND (news_targets.role IS NULL OR news_targets.role = 'student')
+        WHERE news.id = OLD.entity_id
+          AND (news.expires_at IS NULL OR news.expires_at > now())
+    ) THEN
+        PERFORM pg_advisory_xact_lock(645213, 1);
+        UPDATE class_feed_alerts
+        SET cursor = nextval('class_feed_alert_cursor_seq'),
+            created_at = now(),
+            available_at = now()
+        WHERE class_id = OLD.class_id
+          AND id = OLD.entity_id;
+    END IF;
+    RETURN OLD;
+END;
+$$;
+
+CREATE TRIGGER class_feed_alert_start_transition_trigger
+AFTER DELETE ON class_feed_transitions
+FOR EACH ROW
+EXECUTE FUNCTION activate_class_feed_announcement_alert();
 
 CREATE TABLE news_files (
     news_id uuid NOT NULL REFERENCES news(id) ON DELETE CASCADE,

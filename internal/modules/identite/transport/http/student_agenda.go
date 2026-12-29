@@ -32,6 +32,8 @@ type studentAgendaTopicResponse struct {
 type studentAgendaEventResponse struct {
 	ID        string                       `json:"id"`
 	Type      string                       `json:"type"`
+	ClassID   string                       `json:"class_id,omitempty"`
+	ClassIDs  *[]string                    `json:"class_ids,omitempty"`
 	Kind      string                       `json:"kind"`
 	Subject   string                       `json:"subject"`
 	Title     string                       `json:"title"`
@@ -47,6 +49,7 @@ type studentAgendaEventResponse struct {
 
 type studentAgendaHomeworkResponse struct {
 	ID           string `json:"id"`
+	ClassID      string `json:"class_id"`
 	Subject      string `json:"subject"`
 	Title        string `json:"title"`
 	Instructions string `json:"instructions"`
@@ -72,6 +75,7 @@ type studentAgendaWeekLessonResponse struct {
 
 type studentAgendaWeekHomeworkResponse struct {
 	ID           string `json:"id"`
+	ClassID      string `json:"class_id"`
 	Subject      string `json:"subject"`
 	Title        string `json:"title"`
 	DueAt        string `json:"due_at"`
@@ -91,6 +95,7 @@ type studentAgendaWeekTopicResponse struct {
 
 type studentAgendaWeekTestResponse struct {
 	ID        string                           `json:"id"`
+	ClassID   string                           `json:"class_id"`
 	Subject   string                           `json:"subject"`
 	Title     string                           `json:"title"`
 	When      string                           `json:"when"`
@@ -102,13 +107,14 @@ type studentAgendaWeekTestResponse struct {
 }
 
 type studentAgendaWeekAnnouncementResponse struct {
-	ID        string  `json:"id"`
-	Kind      string  `json:"kind"`
-	Title     string  `json:"title"`
-	Body      string  `json:"body"`
-	StartsAt  string  `json:"starts_at"`
-	ExpiresAt *string `json:"expires_at"`
-	Urgent    bool    `json:"urgent"`
+	ID        string   `json:"id"`
+	ClassIDs  []string `json:"class_ids"`
+	Kind      string   `json:"kind"`
+	Title     string   `json:"title"`
+	Body      string   `json:"body"`
+	StartsAt  string   `json:"starts_at"`
+	ExpiresAt *string  `json:"expires_at"`
+	Urgent    bool     `json:"urgent"`
 }
 
 type studentAgendaWeekResponse struct {
@@ -193,6 +199,7 @@ func NewStudentAgendaHandlerWithSchedule(
 			item := studentAgendaEventResponse{
 				ID:        event.ID,
 				Type:      event.Type,
+				ClassID:   event.ClassID,
 				Kind:      event.Kind,
 				Subject:   event.Subject,
 				Title:     event.Title,
@@ -204,6 +211,13 @@ func NewStudentAgendaHandlerWithSchedule(
 				CreatedAt: event.CreatedAt.Format(time.RFC3339Nano),
 				Urgent:    event.Urgent,
 				Topics:    make([]studentAgendaTopicResponse, 0, len(event.Topics)),
+			}
+			if event.Type == "announcement" {
+				classIDs := event.ClassIDs
+				if classIDs == nil {
+					classIDs = []string{}
+				}
+				item.ClassIDs = &classIDs
 			}
 			for _, topic := range event.Topics {
 				item.Topics = append(item.Topics, studentAgendaTopicResponse{
@@ -217,6 +231,7 @@ func NewStudentAgendaHandlerWithSchedule(
 		for _, homework := range agenda.Homework {
 			response.Homework = append(response.Homework, studentAgendaHomeworkResponse{
 				ID:           homework.ID,
+				ClassID:      homework.ClassID,
 				Subject:      homework.Subject,
 				Title:        homework.Title,
 				Instructions: homework.Instructions,
@@ -317,6 +332,7 @@ func studentAgendaWeek(
 		assignedAt := homework.AssignedAt.In(location)
 		response.Homework = append(response.Homework, studentAgendaWeekHomeworkResponse{
 			ID:           homework.ID,
+			ClassID:      homework.ClassID,
 			Subject:      homework.Subject,
 			Title:        homework.Title,
 			DueAt:        dueAt.Format("2006-01-02"),
@@ -333,6 +349,10 @@ func studentAgendaWeek(
 	for _, event := range agenda.Events {
 		if event.Type == "announcement" {
 			startsAt := event.StartsAt.In(location)
+			classIDs := event.ClassIDs
+			if classIDs == nil {
+				classIDs = []string{}
+			}
 			var expiresAt *string
 			if event.ExpiresAt != nil {
 				formatted := event.ExpiresAt.In(location).Format(time.RFC3339Nano)
@@ -342,6 +362,7 @@ func studentAgendaWeek(
 				response.Announcements,
 				studentAgendaWeekAnnouncementResponse{
 					ID:        event.ID,
+					ClassIDs:  classIDs,
 					Kind:      event.Kind,
 					Title:     event.Title,
 					Body:      event.Body,
@@ -368,6 +389,7 @@ func studentAgendaWeek(
 		eventDay := time.Date(scheduledAt.Year(), scheduledAt.Month(), scheduledAt.Day(), 0, 0, 0, 0, location)
 		response.Tests = append(response.Tests, studentAgendaWeekTestResponse{
 			ID:        event.ID,
+			ClassID:   event.ClassID,
 			Subject:   event.Subject,
 			Title:     event.Title,
 			When:      studentAgendaDate(scheduledAt) + " · " + studentAgendaTime(scheduledAt),

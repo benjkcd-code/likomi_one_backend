@@ -99,6 +99,8 @@ type Querier interface {
 	ListStudentAgendaHomework(ctx context.Context, arg ListStudentAgendaHomeworkParams) ([]ListStudentAgendaHomeworkRow, error)
 	ListStudentAgendaNews(ctx context.Context, arg ListStudentAgendaNewsParams) ([]ListStudentAgendaNewsRow, error)
 	ListStudentChapterDocuments(ctx context.Context, studentUserID pgtype.UUID) ([]ListStudentChapterDocumentsRow, error)
+	ListStudentClassFeedTombstones(ctx context.Context, studentUserID pgtype.UUID) ([]ClassFeedTombstone, error)
+	ListStudentClassFeedVersions(ctx context.Context, studentUserID pgtype.UUID) ([]ListStudentClassFeedVersionsRow, error)
 	ListStudentClassMemberships(ctx context.Context, studentUserID pgtype.UUID) ([]ListStudentClassMembershipsRow, error)
 	ListStudentCourseBlocks(ctx context.Context, studentUserID pgtype.UUID) ([]CourseBlock, error)
 	ListStudentCourseSections(ctx context.Context, studentUserID pgtype.UUID) ([]CourseSection, error)

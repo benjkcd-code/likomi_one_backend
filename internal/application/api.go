@@ -552,6 +552,17 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("composer l'endpoint de rattachement: %w", err)
 	}
+	readStudentFeedChanges, err := identiteapplication.NewReadStudentFeedChanges(repository)
+	if err != nil {
+		return nil, fmt.Errorf("composer la lecture du flux élève: %w", err)
+	}
+	readStudentFeedChangesHandler, err := identitehttp.NewStudentFeedChangesHandler(
+		readStudentFeedChanges,
+		dependances.Journal,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("composer l'endpoint du flux élève: %w", err)
+	}
 	listStudentClassMemberships, err := identiteapplication.NewListStudentClassMemberships(repository)
 	if err != nil {
 		return nil, fmt.Errorf("composer la lecture des adhésions élève: %w", err)
@@ -1040,6 +1051,10 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	handler.Get(
 		"/api/v1/students/class-memberships",
 		requireSession(http.HandlerFunc(listStudentClassMembershipsHandler)).ServeHTTP,
+	)
+	handler.Get(
+		"/api/v1/students/me/changes",
+		requireSession(http.HandlerFunc(readStudentFeedChangesHandler)).ServeHTTP,
 	)
 	handler.Get(
 		"/api/v1/teachers/classes/{classId}",

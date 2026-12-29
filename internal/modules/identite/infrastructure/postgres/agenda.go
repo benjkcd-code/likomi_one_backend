@@ -127,9 +127,14 @@ func (r *Repository) ReadStudentAgenda(
 		if err != nil {
 			return application.StudentAgenda{}, fmt.Errorf("convertir l'identifiant du contrôle: %w", err)
 		}
+		classID, err := uuidString(row.ClassID)
+		if err != nil {
+			return application.StudentAgenda{}, fmt.Errorf("convertir la classe du contrôle: %w", err)
+		}
 		agenda.Events = append(agenda.Events, application.StudentAgendaEvent{
 			ID:        id,
 			Type:      "assessment",
+			ClassID:   classID,
 			Kind:      "test",
 			Subject:   row.Subject,
 			Title:     row.Title,
@@ -145,6 +150,14 @@ func (r *Repository) ReadStudentAgenda(
 		if err != nil {
 			return application.StudentAgenda{}, fmt.Errorf("convertir l'identifiant de l'annonce: %w", err)
 		}
+		classIDs := make([]string, 0, len(row.ClassIds))
+		for _, rawClassID := range row.ClassIds {
+			classID, err := uuidString(rawClassID)
+			if err != nil {
+				return application.StudentAgenda{}, fmt.Errorf("convertir une classe cible de l'annonce: %w", err)
+			}
+			classIDs = append(classIDs, classID)
+		}
 		var expiresAt *time.Time
 		if row.ExpiresAt.Valid {
 			value := row.ExpiresAt.Time
@@ -153,6 +166,7 @@ func (r *Repository) ReadStudentAgenda(
 		agenda.Events = append(agenda.Events, application.StudentAgendaEvent{
 			ID:        id,
 			Type:      "announcement",
+			ClassIDs:  classIDs,
 			Kind:      string(row.Kind),
 			Title:     row.Title,
 			Body:      row.Body,
@@ -174,6 +188,10 @@ func (r *Repository) ReadStudentAgenda(
 		if err != nil {
 			return application.StudentAgenda{}, fmt.Errorf("convertir l'identifiant du devoir: %w", err)
 		}
+		classID, err := uuidString(row.ClassID)
+		if err != nil {
+			return application.StudentAgenda{}, fmt.Errorf("convertir la classe du devoir: %w", err)
+		}
 		exerciseID, err := optionalUUIDString(row.ExerciseID)
 		if err != nil {
 			return application.StudentAgenda{}, fmt.Errorf("convertir l'exercice du devoir: %w", err)
@@ -184,6 +202,7 @@ func (r *Repository) ReadStudentAgenda(
 		}
 		agenda.Homework = append(agenda.Homework, application.StudentAgendaHomework{
 			ID:           id,
+			ClassID:      classID,
 			Subject:      row.Subject,
 			Title:        row.Title,
 			Instructions: row.Instructions,
@@ -246,6 +265,24 @@ func (r *Repository) CreateTeacherHomework(
 	})
 	if err != nil {
 		return "", fmt.Errorf("créer le devoir: %w", err)
+	}
+	classUUID, err := uuidValue(input.ClassID)
+	if err != nil {
+		return "", application.ErrInvalidTeacherAgendaItem
+	}
+	if err := touchClassFeedVersionTx(
+		ctx,
+		tx,
+		classUUID,
+		application.FeedScopeAgenda,
+	); err != nil {
+		return "", fmt.Errorf("incrémenter la révision de l'agenda: %w", err)
+	}
+	if err := addClassFeedAlertTx(
+		ctx, tx, classUUID, row.ID, "homework",
+		"Un nouveau devoir est disponible : "+input.Title+".", nil,
+	); err != nil {
+		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", fmt.Errorf("valider la création du devoir: %w", err)
@@ -324,6 +361,24 @@ func (r *Repository) CreateTeacherAssessment(
 			return "", fmt.Errorf("créer un sujet de contrôle: %w", err)
 		}
 	}
+	classUUID, err := uuidValue(input.ClassID)
+	if err != nil {
+		return "", application.ErrInvalidTeacherAgendaItem
+	}
+	if err := touchClassFeedVersionTx(
+		ctx,
+		tx,
+		classUUID,
+		application.FeedScopeAgenda,
+	); err != nil {
+		return "", fmt.Errorf("incrémenter la révision de l'agenda: %w", err)
+	}
+	if err := addClassFeedAlertTx(
+		ctx, tx, classUUID, row.ID, "assessment",
+		"Une nouvelle évaluation est prévue : "+input.Title+".", nil,
+	); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", fmt.Errorf("valider la création du contrôle: %w", err)
 	}
@@ -398,6 +453,14 @@ func (r *Repository) CreateTeacherAnnouncement(
 		}); err != nil {
 			return "", fmt.Errorf("cibler l'annonce vers les destinataires: %w", err)
 		}
+	}
+	if err := touchClassFeedVersionTx(
+		ctx,
+		tx,
+		classUUID,
+		application.FeedScopeAgenda,
+	); err != nil {
+		return "", fmt.Errorf("incrémenter la révision de l'agenda: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", fmt.Errorf("valider la création de l'annonce: %w", err)

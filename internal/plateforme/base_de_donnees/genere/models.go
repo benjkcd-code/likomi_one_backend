@@ -350,6 +350,27 @@ type Class struct {
 	CreatedAt         pgtype.Timestamptz
 }
 
+type ClassFeedTombstone struct {
+	ClassID   pgtype.UUID
+	Scope     string
+	EntityID  pgtype.UUID
+	DeletedAt pgtype.Timestamptz
+}
+
+type ClassFeedTransition struct {
+	ClassID        pgtype.UUID
+	EntityID       pgtype.UUID
+	TransitionAt   pgtype.Timestamptz
+	TransitionType string
+}
+
+type ClassFeedVersion struct {
+	ClassID   pgtype.UUID
+	Scope     string
+	Revision  int64
+	UpdatedAt pgtype.Timestamptz
+}
+
 type ClassMembership struct {
 	ID            pgtype.UUID
 	ClassID       pgtype.UUID
@@ -358,6 +379,7 @@ type ClassMembership struct {
 	RequestedAt   pgtype.Timestamptz
 	DecidedAt     pgtype.Timestamptz
 	DecidedBy     pgtype.UUID
+	FeedRevision  int64
 }
 
 type ClassSacDocument struct {

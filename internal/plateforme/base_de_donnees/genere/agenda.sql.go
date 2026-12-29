@@ -306,6 +306,7 @@ func (q *Queries) ListStudentAgendaAssessmentTopics(ctx context.Context, arg Lis
 const listStudentAgendaAssessments = `-- name: ListStudentAgendaAssessments :many
 SELECT
     assessments.id,
+    class_subjects.class_id,
     class_subjects.name AS subject,
     assessments.title,
     COALESCE(assessments.summary, '')::text AS summary,
@@ -331,6 +332,7 @@ type ListStudentAgendaAssessmentsParams struct {
 
 type ListStudentAgendaAssessmentsRow struct {
 	ID          pgtype.UUID
+	ClassID     pgtype.UUID
 	Subject     string
 	Title       string
 	Summary     string
@@ -350,6 +352,7 @@ func (q *Queries) ListStudentAgendaAssessments(ctx context.Context, arg ListStud
 		var i ListStudentAgendaAssessmentsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.ClassID,
 			&i.Subject,
 			&i.Title,
 			&i.Summary,
@@ -370,6 +373,7 @@ func (q *Queries) ListStudentAgendaAssessments(ctx context.Context, arg ListStud
 const listStudentAgendaHomework = `-- name: ListStudentAgendaHomework :many
 SELECT
     homework.id,
+    class_subjects.class_id,
     class_subjects.name AS subject,
     homework.title,
     COALESCE(homework.instructions, '')::text AS instructions,
@@ -400,6 +404,7 @@ type ListStudentAgendaHomeworkParams struct {
 
 type ListStudentAgendaHomeworkRow struct {
 	ID           pgtype.UUID
+	ClassID      pgtype.UUID
 	Subject      string
 	Title        string
 	Instructions string
@@ -422,6 +427,7 @@ func (q *Queries) ListStudentAgendaHomework(ctx context.Context, arg ListStudent
 		var i ListStudentAgendaHomeworkRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.ClassID,
 			&i.Subject,
 			&i.Title,
 			&i.Instructions,
@@ -445,6 +451,19 @@ func (q *Queries) ListStudentAgendaHomework(ctx context.Context, arg ListStudent
 const listStudentAgendaNews = `-- name: ListStudentAgendaNews :many
 SELECT DISTINCT
     news.id,
+    ARRAY(
+        SELECT DISTINCT class_targets.class_id
+        FROM news_targets AS class_targets
+        WHERE class_targets.news_id = news.id
+          AND class_targets.class_id IN (
+              SELECT class_memberships.class_id
+              FROM class_memberships
+              WHERE class_memberships.student_user_id = $1
+                AND class_memberships.status = 'active'
+          )
+          AND (class_targets.role IS NULL OR class_targets.role = 'student')
+        ORDER BY class_targets.class_id
+    )::uuid[] AS class_ids,
     news.kind,
     news.title,
     news.body,
@@ -477,6 +496,7 @@ type ListStudentAgendaNewsParams struct {
 
 type ListStudentAgendaNewsRow struct {
 	ID        pgtype.UUID
+	ClassIds  []pgtype.UUID
 	Kind      NewsKind
 	Title     string
 	Body      string
@@ -497,6 +517,7 @@ func (q *Queries) ListStudentAgendaNews(ctx context.Context, arg ListStudentAgen
 		var i ListStudentAgendaNewsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.ClassIds,
 			&i.Kind,
 			&i.Title,
 			&i.Body,

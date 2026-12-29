@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -62,7 +63,6 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	if strings.ToLower(connectedDatabase) != databaseName {
 		t.Fatalf("base connectée %q différente de la base de test déclarée %q", connectedDatabase, databaseName)
 	}
-
 	schema := testSchemaName(t)
 	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+pgx.Identifier{schema}.Sanitize()); err != nil {
 		t.Fatalf("créer le schéma isolé: %v", err)
@@ -645,6 +645,17 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		approvalClassID, joinStudentID.String()).Scan(&approvedStatus); err != nil || approvedStatus != application.ClassMembershipActive {
 		t.Fatalf("statut après approbation = %q, erreur=%v", approvedStatus, err)
 	}
+	verifyStudentFeedAudit(
+		t,
+		ctx,
+		testPool,
+		repository,
+		teacherID,
+		joinStudentID,
+		createdUserID,
+		teacherSchoolID,
+		approvalClassID,
+	)
 	const sharingClassID = "51111111-1111-4111-8111-111111111111"
 	const sharingSubjectID = "52222222-2222-4222-8222-222222222222"
 	const sharingOtherClassID = "53333333-3333-4333-8333-333333333333"
@@ -939,6 +950,707 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	testSessionAuthenticationAndHTTP(ctx, t, testPool, testConfig, repository, userID, otherUserID)
 }
 
+func TestStudentFeedPostgreSQL(t *testing.T) {
+	databaseURL := os.Getenv("IDENTITE_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("IDENTITE_TEST_DATABASE_URL absent; test PostgreSQL isolé non exécuté")
+	}
+	adminConfig, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatalf("analyser IDENTITE_TEST_DATABASE_URL: %v", err)
+	}
+	databaseName := strings.ToLower(adminConfig.ConnConfig.Database)
+	if databaseName != "test" && !strings.HasSuffix(databaseName, "_test") {
+		t.Fatalf("base refusée par sécurité: son nom doit être test ou finir par _test, reçu %q", adminConfig.ConnConfig.Database)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	adminPool, err := pgxpool.NewWithConfig(ctx, adminConfig)
+	if err != nil {
+		t.Fatalf("créer le pool de test du flux: %v", err)
+	}
+	defer adminPool.Close()
+	if err := adminPool.Ping(ctx); err != nil {
+		t.Fatalf("vérifier la base PostgreSQL isolée du flux: %v", err)
+	}
+	var connectedDatabase string
+	if err := adminPool.QueryRow(ctx, `SELECT current_database()`).Scan(&connectedDatabase); err != nil {
+		t.Fatalf("vérifier la base connectée du flux: %v", err)
+	}
+	if strings.ToLower(connectedDatabase) != databaseName {
+		t.Fatalf("base connectée %q différente de la base de test déclarée %q", connectedDatabase, databaseName)
+	}
+	verifyClassFeedMigrationBackfill(t, ctx, adminPool, databaseURL)
+
+	schema := testSchemaName(t)
+	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+pgx.Identifier{schema}.Sanitize()); err != nil {
+		t.Fatalf("créer le schéma isolé du flux: %v", err)
+	}
+	defer func() {
+		if _, err := adminPool.Exec(
+			context.Background(),
+			"DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE",
+		); err != nil {
+			t.Errorf("supprimer le schéma isolé du flux: %v", err)
+		}
+	}()
+	testConfig := adminConfig.Copy()
+	if testConfig.ConnConfig.RuntimeParams == nil {
+		testConfig.ConnConfig.RuntimeParams = make(map[string]string)
+	}
+	testConfig.ConnConfig.RuntimeParams["search_path"] = schema
+	testPool, err := pgxpool.NewWithConfig(ctx, testConfig)
+	if err != nil {
+		t.Fatalf("créer le pool limité au schéma du flux: %v", err)
+	}
+	defer testPool.Close()
+	migrationURL, err := databaseURLForSchema(databaseURL, schema)
+	if err != nil {
+		t.Fatalf("préparer l'URL Goose du flux: %v", err)
+	}
+	if err := applyIdentityMigrations(ctx, migrationURL); err != nil {
+		t.Fatalf("appliquer les migrations dans le schéma du flux: %v", err)
+	}
+	repository, err := NewRepository(testPool)
+	if err != nil {
+		t.Fatalf("créer le dépôt PostgreSQL du flux: %v", err)
+	}
+
+	createStudent := func(phone string, hashSeed byte) domaine.UserID {
+		t.Helper()
+		acceptedAt := time.Now().UTC()
+		user := domaine.User{
+			FirstName:       "Élève",
+			LastName:        "Flux",
+			Phone:           stringPointer(phone),
+			TermsAcceptedAt: &acceptedAt,
+		}
+		joinHash := strings.Repeat(string(hashSeed), 64)
+		sessionHash := strings.Repeat(string(hashSeed+1), 64)
+		userID, _, _, err := repository.CreateStudentAccount(
+			ctx,
+			user,
+			joinHash,
+			acceptedAt.Add(time.Hour),
+			sessionHash,
+			acceptedAt.Add(24*time.Hour),
+		)
+		if err != nil {
+			t.Fatalf("créer un compte de test du flux: %v", err)
+		}
+		return userID
+	}
+	studentID := createStudent("+242060099981", 'a')
+	foreignStudentID := createStudent("+242060099982", 'c')
+	teacherID := createStudent("+242060099983", 'e')
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO user_roles (user_id, role) VALUES ($1, 'teacher')`,
+		teacherID.String(),
+	); err != nil {
+		t.Fatalf("attribuer le rôle professeur au compte de test: %v", err)
+	}
+	var schoolID, classID string
+	if err := testPool.QueryRow(ctx, `
+		INSERT INTO schools (name) VALUES ('Établissement flux')
+		RETURNING id`).Scan(&schoolID); err != nil {
+		t.Fatalf("créer l'établissement du flux: %v", err)
+	}
+	if err := testPool.QueryRow(ctx, `
+		INSERT INTO classes (school_id, created_by, name, level, join_code_hash)
+		VALUES ($1, $2, 'Classe flux', '3e', 'student-feed-primary-code')
+		RETURNING id`, schoolID, teacherID.String()).Scan(&classID); err != nil {
+		t.Fatalf("créer la classe du flux: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO class_teachers (class_id, teacher_user_id) VALUES ($1, $2)`,
+		classID, teacherID.String(),
+	); err != nil {
+		t.Fatalf("rattacher le professeur à la classe du flux: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO class_memberships (class_id, student_user_id, status)
+		VALUES ($1, $2, 'active')`, classID, studentID.String()); err != nil {
+		t.Fatalf("rattacher l'élève à la classe du flux: %v", err)
+	}
+	verifyStudentFeedAudit(
+		t,
+		ctx,
+		testPool,
+		repository,
+		teacherID,
+		studentID,
+		foreignStudentID,
+		schoolID,
+		classID,
+	)
+}
+
+func verifyStudentFeedAudit(
+	t *testing.T,
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	repository *Repository,
+	teacherID, studentID, foreignStudentID domaine.UserID,
+	schoolID, classID string,
+) {
+	t.Helper()
+	const secondClassID = "55111111-1111-4111-8111-111111111111"
+	const foreignClassID = "55222222-2222-4222-8222-222222222222"
+	const subjectID = "55333333-3333-4333-8333-333333333333"
+	const foreignTombstoneID = "55444444-4444-4444-8444-444444444444"
+
+	for _, target := range []struct {
+		classID   string
+		studentID domaine.UserID
+		name      string
+	}{
+		{classID: secondClassID, studentID: studentID, name: "Deuxième classe"},
+		{classID: foreignClassID, studentID: foreignStudentID, name: "Classe étrangère"},
+	} {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO classes (id, school_id, created_by, name, level, join_code_hash)
+			VALUES ($1, $2, $3, $4, '3e', $5)`,
+			target.classID, schoolID, teacherID.String(), target.name, target.classID+"-code"); err != nil {
+			t.Fatalf("créer %s: %v", target.name, err)
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO class_memberships (class_id, student_user_id, status)
+			VALUES ($1, $2, 'active')`,
+			target.classID, target.studentID.String()); err != nil {
+			t.Fatalf("rattacher l'élève à %s: %v", target.name, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO class_subjects (id, class_id, name)
+		VALUES ($1, $2, 'Mathématiques')`, subjectID, classID); err != nil {
+		t.Fatalf("créer la matière de test du flux: %v", err)
+	}
+
+	readRevisions := func() map[string]application.StudentFeedRevision {
+		t.Helper()
+		revisions, err := repository.ListStudentClassFeed(ctx, studentID)
+		if err != nil {
+			t.Fatalf("lire les révisions de l'élève: %v", err)
+		}
+		result := make(map[string]application.StudentFeedRevision, len(revisions))
+		classes := make(map[string]struct{})
+		for _, revision := range revisions {
+			result[revision.ClassID+"/"+revision.Scope] = revision
+			classes[revision.ClassID] = struct{}{}
+		}
+		if len(revisions) != 8 || len(classes) != 2 {
+			t.Fatalf("le flux doit contenir quatre domaines pour deux classes: %+v", revisions)
+		}
+		if _, found := classes[classID]; !found {
+			t.Fatalf("la classe active %s manque du flux", classID)
+		}
+		if _, found := classes[secondClassID]; !found {
+			t.Fatalf("la seconde classe active %s manque du flux", secondClassID)
+		}
+		if _, found := classes[foreignClassID]; found {
+			t.Fatalf("le flux expose la classe étrangère %s", foreignClassID)
+		}
+		return result
+	}
+
+	initial := readRevisions()
+	initialMembershipRevision := initial[classID+"/"+application.FeedScopeNotes].MembershipRevision
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("ouvrir la transaction de rollback du flux: %v", err)
+	}
+	classUUID, err := uuidValue(classID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := touchClassFeedVersionTx(ctx, tx, classUUID, application.FeedScopeNotes); err != nil {
+		_ = tx.Rollback(ctx)
+		t.Fatalf("toucher la révision dans la transaction: %v", err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatalf("annuler la transaction du flux: %v", err)
+	}
+	if got := readRevisions()[classID+"/"+application.FeedScopeNotes].Revision; got !=
+		initial[classID+"/"+application.FeedScopeNotes].Revision {
+		t.Fatalf("le rollback a laissé une fausse révision: %d", got)
+	}
+
+	if _, err := pool.Exec(ctx, `
+		UPDATE class_memberships SET status = 'pending'
+		WHERE class_id = $1 AND student_user_id = $2`, classID, studentID.String()); err != nil {
+		t.Fatalf("désactiver temporairement l'adhésion: %v", err)
+	}
+	withoutFirstClass, err := repository.ListStudentClassFeed(ctx, studentID)
+	if err != nil || len(withoutFirstClass) != 4 {
+		t.Fatalf("le flux doit exclure une adhésion non active: révisions=%+v erreur=%v",
+			withoutFirstClass, err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE class_memberships SET status = 'active'
+		WHERE class_id = $1 AND student_user_id = $2`, classID, studentID.String()); err != nil {
+		t.Fatalf("réactiver l'adhésion: %v", err)
+	}
+	afterMembershipChange := readRevisions()
+	if afterMembershipChange[classID+"/"+application.FeedScopeNotes].MembershipRevision <= initialMembershipRevision {
+		t.Fatal("le changement de statut doit invalider la révision d'appartenance")
+	}
+
+	notesBefore := afterMembershipChange[classID+"/"+application.FeedScopeNotes].Revision
+	chaptersBefore := afterMembershipChange[classID+"/"+application.FeedScopeChapters].Revision
+	documentsBefore := afterMembershipChange[classID+"/"+application.FeedScopeDocuments].Revision
+	agendaBefore := afterMembershipChange[classID+"/"+application.FeedScopeAgenda].Revision
+	if err := repository.SaveTeacherClassSubjectNote(
+		ctx, teacherID, classID, foreignTombstoneID, "ne doit pas être enregistré",
+	); err == nil {
+		t.Fatal("une note sans matière autorisée doit échouer")
+	}
+	if got := readRevisions()[classID+"/"+application.FeedScopeNotes].Revision; got != notesBefore {
+		t.Fatalf("une note échouée a incrémenté la révision: %d", got)
+	}
+	if err := repository.SaveTeacherClassSubjectNote(
+		ctx, teacherID, classID, subjectID, "Note partagée",
+	); err != nil {
+		t.Fatalf("créer la note partagée: %v", err)
+	}
+	if err := repository.SaveTeacherClassSubjectNote(ctx, teacherID, classID, subjectID, ""); err != nil {
+		t.Fatalf("supprimer la note partagée: %v", err)
+	}
+	if got := readRevisions()[classID+"/"+application.FeedScopeNotes].Revision; got != notesBefore+2 {
+		t.Fatalf("les deux opérations de note doivent incrémenter la révision, obtenu %d", got)
+	}
+
+	if err := repository.SaveClassSyllabus(
+		ctx,
+		teacherID,
+		classID,
+		subjectID,
+		application.NormalizedClassSyllabus{
+			Chapters: []application.SyllabusChapter{{Title: "Chapitre à retirer"}},
+		},
+	); err != nil {
+		t.Fatalf("créer un chapitre de test: %v", err)
+	}
+	var chapterID string
+	if err := pool.QueryRow(ctx, `
+		SELECT id FROM syllabus_chapters WHERE class_subject_id = $1`, subjectID).Scan(&chapterID); err != nil {
+		t.Fatalf("lire le chapitre de test: %v", err)
+	}
+	if err := repository.SaveClassSyllabus(
+		ctx, teacherID, classID, subjectID, application.NormalizedClassSyllabus{},
+	); err != nil {
+		t.Fatalf("retirer le chapitre: %v", err)
+	}
+	if got := readRevisions()[classID+"/"+application.FeedScopeChapters].Revision; got != chaptersBefore+2 {
+		t.Fatalf("création et retrait du chapitre doivent incrémenter deux fois, obtenu %d", got)
+	}
+
+	document, err := repository.CreateSacDocument(
+		ctx,
+		teacherID,
+		application.SacDocumentInput{
+			Title:   "Document de classe",
+			Kind:    "cours",
+			ClassID: classID,
+			Content: "contenu initial",
+		},
+		"",
+		"",
+		false,
+	)
+	if err != nil {
+		t.Fatalf("créer le document de classe: %v", err)
+	}
+	if err := repository.UpdateSacDocumentText(
+		ctx, teacherID, document.ID, "contenu modifié", "métadonnées modifiées",
+	); err != nil {
+		t.Fatalf("modifier le document de classe: %v", err)
+	}
+	if _, err := repository.DeleteSacDocument(ctx, teacherID, document.ID); err != nil {
+		t.Fatalf("supprimer le document de classe: %v", err)
+	}
+	personalDocument, err := repository.CreateSacDocument(
+		ctx,
+		teacherID,
+		application.SacDocumentInput{
+			Title: "Document personnel",
+			Kind:  "cours",
+		},
+		"",
+		"",
+		false,
+	)
+	if err != nil {
+		t.Fatalf("créer le document personnel: %v", err)
+	}
+	if got := readRevisions()[classID+"/"+application.FeedScopeDocuments].Revision; got != documentsBefore+3 {
+		t.Fatalf("un document personnel a modifié la révision de classe: %d", got)
+	}
+	if err := repository.ReplaceTeacherClassSacDocuments(
+		ctx, teacherID, classID, []string{personalDocument.ID},
+	); err != nil {
+		t.Fatalf("associer le document à la classe: %v", err)
+	}
+	if err := repository.ReplaceTeacherClassSacDocuments(ctx, teacherID, classID, []string{}); err != nil {
+		t.Fatalf("retirer le document de l'association de classe: %v", err)
+	}
+
+	homeworkID, err := repository.CreateTeacherHomework(ctx, teacherID, application.TeacherHomeworkInput{
+		ClassID: classID, SubjectID: subjectID, Title: "Devoir à supprimer",
+		DueAt: time.Now().UTC().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("créer le devoir de test: %v", err)
+	}
+	agendaFrom := time.Now().UTC().Add(-time.Hour)
+	agendaTo := time.Now().UTC().Add(48 * time.Hour)
+	agendaSnapshot, err := repository.ReadStudentAgenda(ctx, studentID, agendaFrom, agendaTo)
+	if err != nil {
+		t.Fatalf("lire l'agenda avec le devoir: %v", err)
+	}
+	homeworkClassFound := false
+	for _, homework := range agendaSnapshot.Homework {
+		if homework.ID == homeworkID && homework.ClassID == classID {
+			homeworkClassFound = true
+		}
+	}
+	if !homeworkClassFound {
+		t.Fatalf("le devoir de l'agenda ne porte pas sa classe %s: %+v", classID, agendaSnapshot.Homework)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM homework WHERE id = $1`, homeworkID); err != nil {
+		t.Fatalf("supprimer le devoir de test: %v", err)
+	}
+	assessmentID, err := repository.CreateTeacherAssessment(
+		ctx,
+		teacherID,
+		application.TeacherAssessmentInput{
+			ClassID: classID, SubjectID: subjectID, Title: "Contrôle à supprimer",
+			ScheduledAt: time.Now().UTC().Add(24 * time.Hour),
+		},
+	)
+	if err != nil {
+		t.Fatalf("créer le contrôle de test: %v", err)
+	}
+	agendaSnapshot, err = repository.ReadStudentAgenda(ctx, studentID, agendaFrom, agendaTo)
+	if err != nil {
+		t.Fatalf("lire l'agenda avec le contrôle: %v", err)
+	}
+	assessmentClassFound := false
+	for _, event := range agendaSnapshot.Events {
+		if event.ID == assessmentID && event.ClassID == classID {
+			assessmentClassFound = true
+		}
+	}
+	if !assessmentClassFound {
+		t.Fatalf("le contrôle de l'agenda ne porte pas sa classe %s: %+v", classID, agendaSnapshot.Events)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM assessments WHERE id = $1`, assessmentID); err != nil {
+		t.Fatalf("supprimer le contrôle de test: %v", err)
+	}
+	startsAt := time.Now().UTC().Add(time.Hour)
+	announcementID, err := repository.CreateTeacherAnnouncement(
+		ctx,
+		teacherID,
+		application.TeacherAnnouncementInput{
+			ClassID: classID, Kind: "general", Title: "Annonce à expirer",
+			Body: "annonce de test", StartsAt: &startsAt, ToStudents: true,
+			DisplayDurationHours: 2,
+		},
+	)
+	if err != nil {
+		t.Fatalf("créer l'annonce programmée: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO news_targets (news_id, class_id, role)
+		VALUES ($1, $2, 'student')`, announcementID, secondClassID); err != nil {
+		t.Fatalf("cibler l'annonce vers la seconde classe: %v", err)
+	}
+	agendaSnapshot, err = repository.ReadStudentAgenda(ctx, studentID, agendaFrom, agendaTo)
+	if err != nil {
+		t.Fatalf("lire l'agenda avec l'annonce multi-classe: %v", err)
+	}
+	var announcementClassIDs []string
+	for _, event := range agendaSnapshot.Events {
+		if event.ID == announcementID {
+			announcementClassIDs = event.ClassIDs
+		}
+	}
+	if len(announcementClassIDs) != 2 ||
+		announcementClassIDs[0] == announcementClassIDs[1] ||
+		(announcementClassIDs[0] != classID && announcementClassIDs[1] != classID) ||
+		(announcementClassIDs[0] != secondClassID && announcementClassIDs[1] != secondClassID) {
+		t.Fatalf("les classes cibles de l'annonce sont incomplètes: %v", announcementClassIDs)
+	}
+	var announcementTransitionCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM class_feed_transitions
+		WHERE class_id = $1 AND entity_id = $2`, classID, announcementID,
+	).Scan(&announcementTransitionCount); err != nil || announcementTransitionCount != 2 {
+		t.Fatalf("début et expiration de l'annonce doivent être programmés: count=%d erreur=%v",
+			announcementTransitionCount, err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE news SET expires_at = now() - interval '1 minute' WHERE id = $1`,
+		announcementID,
+	); err != nil {
+		t.Fatalf("expirer l'annonce de test: %v", err)
+	}
+	finalRevisions := readRevisions()
+	if got := finalRevisions[classID+"/"+application.FeedScopeDocuments].Revision; got != documentsBefore+5 {
+		t.Fatalf("création, modification, suppression et retrait d'association doivent réviser les documents, obtenu %d", got)
+	}
+	if got := finalRevisions[classID+"/"+application.FeedScopeAgenda].Revision; got != agendaBefore+6 {
+		t.Fatalf("les créations, suppressions et expiration agenda doivent incrémenter six fois, obtenu %d", got)
+	}
+
+	foreignClassUUID, err := uuidValue(foreignClassID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignEntityUUID, err := uuidValue(foreignTombstoneID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO class_feed_tombstones (class_id, scope, entity_id, deleted_at)
+		VALUES ($1, 'documents', $2, now())`, foreignClassUUID, foreignEntityUUID); err != nil {
+		t.Fatalf("créer un tombstone de contrôle étranger: %v", err)
+	}
+	tombstones, err := repository.ListStudentClassFeedTombstones(ctx, studentID)
+	if err != nil {
+		t.Fatalf("lire les tombstones de l'élève: %v", err)
+	}
+	seen := make(map[string]bool)
+	for _, tombstone := range tombstones {
+		if tombstone.ClassID == foreignClassID {
+			t.Fatalf("l'élève voit un tombstone d'une classe étrangère: %+v", tombstone)
+		}
+		seen[tombstone.Scope+"/"+tombstone.EntityID] = true
+	}
+	for _, expected := range []string{
+		application.FeedScopeNotes + "/" + subjectID,
+		application.FeedScopeChapters + "/" + chapterID,
+		application.FeedScopeDocuments + "/" + document.ID,
+		application.FeedScopeDocuments + "/" + personalDocument.ID,
+		application.FeedScopeAgenda + "/" + homeworkID,
+		application.FeedScopeAgenda + "/" + assessmentID,
+		application.FeedScopeAgenda + "/" + announcementID,
+	} {
+		if !seen[expected] {
+			t.Errorf("tombstone attendu absent: %s", expected)
+		}
+	}
+	alertBatch, err := repository.ListStudentClassFeedAlerts(ctx, studentID, nil)
+	if err != nil {
+		t.Fatalf("lire les alertes du flux élève: %v", err)
+	}
+	alertTypes := make(map[string]bool)
+	for _, alert := range alertBatch.Alerts {
+		if alert.ClassID != classID && alert.ClassID != secondClassID {
+			t.Fatalf("une alerte d’une classe non active est renvoyée: %+v", alert)
+		}
+		if alert.ID == "" || alert.Message == "" {
+			t.Fatalf("une alerte doit avoir un identifiant et un message: %+v", alert)
+		}
+		alertTypes[alert.Type] = true
+	}
+	for _, expected := range []string{"note", "chapter", "document", "homework", "assessment"} {
+		if !alertTypes[expected] {
+			t.Errorf("alerte attendue absente: %s (alertes=%+v)", expected, alertBatch.Alerts)
+		}
+	}
+}
+
+func verifyClassFeedMigrationBackfill(
+	t *testing.T,
+	ctx context.Context,
+	adminPool *pgxpool.Pool,
+	databaseURL string,
+) {
+	t.Helper()
+	schema := testSchemaName(t)
+	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+pgx.Identifier{schema}.Sanitize()); err != nil {
+		t.Fatalf("créer le schéma du test de migration 00042: %v", err)
+	}
+	defer func() {
+		if _, err := adminPool.Exec(
+			context.Background(),
+			"DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE",
+		); err != nil {
+			t.Errorf("supprimer le schéma du test de migration 00042: %v", err)
+		}
+	}()
+
+	testConfig, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatalf("analyser l'URL de base du test de migration: %v", err)
+	}
+	if testConfig.ConnConfig.RuntimeParams == nil {
+		testConfig.ConnConfig.RuntimeParams = make(map[string]string)
+	}
+	testConfig.ConnConfig.RuntimeParams["search_path"] = schema
+	testPool, err := pgxpool.NewWithConfig(ctx, testConfig)
+	if err != nil {
+		t.Fatalf("créer le pool du test de migration: %v", err)
+	}
+	defer testPool.Close()
+	migrationURL, err := databaseURLForSchema(databaseURL, schema)
+	if err != nil {
+		t.Fatalf("préparer l'URL isolée du test de migration: %v", err)
+	}
+	if err := applyIdentityMigrationsUpTo(ctx, migrationURL, 41); err != nil {
+		t.Fatalf("appliquer les migrations précédant 00042: %v", err)
+	}
+
+	repository, err := NewRepository(testPool)
+	if err != nil {
+		t.Fatalf("créer le dépôt du test de migration: %v", err)
+	}
+	acceptedAt := time.Now().UTC()
+	student := domaine.User{
+		FirstName:       "Élève",
+		LastName:        "Migration",
+		Phone:           stringPointer("+242060099991"),
+		TermsAcceptedAt: &acceptedAt,
+	}
+	studentID, _, _, err := repository.CreateStudentAccount(
+		ctx,
+		student,
+		strings.Repeat("a", 64),
+		acceptedAt.Add(time.Hour),
+		strings.Repeat("b", 64),
+		acceptedAt.Add(24*time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("créer l'élève antérieur à 00042: %v", err)
+	}
+	var schoolID, classID string
+	if err := testPool.QueryRow(ctx, `
+		INSERT INTO schools (name) VALUES ('Établissement migration')
+		RETURNING id`).Scan(&schoolID); err != nil {
+		t.Fatalf("créer l'établissement antérieur à 00042: %v", err)
+	}
+	if err := testPool.QueryRow(ctx, `
+		INSERT INTO classes (school_id, created_by, name, level, join_code_hash)
+		VALUES ($1, $2, 'Classe migration', '3e', 'migration-00042-code')
+		RETURNING id`, schoolID, studentID.String()).Scan(&classID); err != nil {
+		t.Fatalf("créer la classe antérieure à 00042: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO class_memberships (class_id, student_user_id, status)
+		VALUES ($1, $2, 'active')`, classID, studentID.String()); err != nil {
+		t.Fatalf("créer l'adhésion antérieure à 00042: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO class_feed_versions (class_id, scope, revision)
+		VALUES ($1, 'agenda', 7)`, classID); err != nil {
+		t.Fatalf("créer une révision agenda antérieure à 00042: %v", err)
+	}
+
+	var expiredAnnouncementID, scheduledAnnouncementID string
+	now := time.Now().UTC()
+	if err := testPool.QueryRow(ctx, `
+		INSERT INTO news (author_user_id, title, body, starts_at, expires_at)
+		VALUES ($1, 'Annonce expirée', 'historique', $2, $3)
+		RETURNING id`,
+		studentID.String(), now.Add(-48*time.Hour), now.Add(-24*time.Hour),
+	).Scan(&expiredAnnouncementID); err != nil {
+		t.Fatalf("créer l'annonce historique avant 00042: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO news_targets (news_id, class_id, role)
+		VALUES ($1, $2, 'student')`, expiredAnnouncementID, classID); err != nil {
+		t.Fatalf("cibler l'annonce historique avant 00042: %v", err)
+	}
+	if err := testPool.QueryRow(ctx, `
+		INSERT INTO news (author_user_id, title, body, starts_at, expires_at)
+		VALUES ($1, 'Annonce programmée', 'à venir', $2, $3)
+		RETURNING id`,
+		studentID.String(), now.Add(time.Hour), now.Add(2*time.Hour),
+	).Scan(&scheduledAnnouncementID); err != nil {
+		t.Fatalf("créer l'annonce programmée avant 00042: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO news_targets (news_id, class_id, role)
+		VALUES ($1, $2, 'student')`, scheduledAnnouncementID, classID); err != nil {
+		t.Fatalf("cibler l'annonce programmée avant 00042: %v", err)
+	}
+
+	if err := applyIdentityMigrationsUpTo(ctx, migrationURL, 42); err != nil {
+		t.Fatalf("appliquer la migration 00042 sur les données antérieures: %v", err)
+	}
+	for _, object := range []string{
+		"class_feed_transitions",
+		"news_expires_at_idx",
+		"class_feed_transitions_due_idx",
+	} {
+		var exists bool
+		if err := testPool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, object).Scan(&exists); err != nil || !exists {
+			t.Fatalf("objet PostgreSQL %q absent après 00042: exists=%v erreur=%v", object, exists, err)
+		}
+	}
+	for _, trigger := range []string{
+		"class_membership_feed_revision_trigger",
+		"homework_feed_tombstone_trigger",
+		"assessments_feed_tombstone_trigger",
+		"news_target_feed_transition_trigger",
+		"news_feed_archive_tombstone_trigger",
+		"news_feed_delete_tombstone_trigger",
+		"news_target_feed_tombstone_trigger",
+	} {
+		var exists bool
+		if err := testPool.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE NOT tgisinternal AND tgname = $1)`,
+			trigger,
+		).Scan(&exists); err != nil || !exists {
+			t.Fatalf("trigger PostgreSQL %q absent après 00042: exists=%v erreur=%v", trigger, exists, err)
+		}
+	}
+	for _, function := range []string{
+		"process_due_class_feed_transitions()",
+		"record_agenda_tombstone(uuid,uuid)",
+	} {
+		var exists bool
+		if err := testPool.QueryRow(ctx, `SELECT to_regprocedure($1) IS NOT NULL`, function).Scan(&exists); err != nil || !exists {
+			t.Fatalf("fonction PostgreSQL %q absente après 00042: exists=%v erreur=%v", function, exists, err)
+		}
+	}
+
+	var tombstoneExists bool
+	if err := testPool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM class_feed_tombstones
+			WHERE class_id = $1 AND scope = 'agenda' AND entity_id = $2
+		)`, classID, expiredAnnouncementID).Scan(&tombstoneExists); err != nil || !tombstoneExists {
+		t.Fatalf("le backfill a perdu le tombstone d'annonce expirée: exists=%v erreur=%v", tombstoneExists, err)
+	}
+	var agendaRevision int64
+	if err := testPool.QueryRow(ctx, `
+		SELECT revision FROM class_feed_versions WHERE class_id = $1 AND scope = 'agenda'`,
+		classID,
+	).Scan(&agendaRevision); err != nil || agendaRevision != 8 {
+		t.Fatalf("la révision agenda existante doit être conservée et incrémentée: revision=%d erreur=%v",
+			agendaRevision, err)
+	}
+	var transitionCount int
+	if err := testPool.QueryRow(ctx, `
+		SELECT count(*) FROM class_feed_transitions
+		WHERE class_id = $1 AND entity_id = $2`,
+		classID, scheduledAnnouncementID,
+	).Scan(&transitionCount); err != nil || transitionCount != 2 {
+		t.Fatalf("les deux transitions programmées doivent être reprises: count=%d erreur=%v",
+			transitionCount, err)
+	}
+	var membershipRevision int64
+	if err := testPool.QueryRow(ctx, `
+		SELECT feed_revision FROM class_memberships
+		WHERE class_id = $1 AND student_user_id = $2`, classID, studentID.String(),
+	).Scan(&membershipRevision); err != nil || membershipRevision <= 0 {
+		t.Fatalf("la révision d'appartenance existante est invalide: revision=%d erreur=%v",
+			membershipRevision, err)
+	}
+}
+
 func testSessionAuthenticationAndHTTP(
 	ctx context.Context,
 	t *testing.T,
@@ -1212,6 +1924,23 @@ func databaseURLForSchema(databaseURL, schema string) (string, error) {
 }
 
 func applyIdentityMigrations(ctx context.Context, databaseURL string) error {
+	return runIdentityMigrations(ctx, databaseURL, "up")
+}
+
+func applyIdentityMigrationsUpTo(
+	ctx context.Context,
+	databaseURL string,
+	version int64,
+) error {
+	return runIdentityMigrations(ctx, databaseURL, "up-to", fmt.Sprintf("%d", version))
+}
+
+func runIdentityMigrations(
+	ctx context.Context,
+	databaseURL string,
+	action string,
+	version ...string,
+) error {
 	goose, err := exec.LookPath("goose")
 	if err != nil {
 		return errors.New("CLI Goose introuvable dans PATH")
@@ -1222,13 +1951,30 @@ func applyIdentityMigrations(ctx context.Context, databaseURL string) error {
 	}
 	repositoryRoot := filepath.Clean(filepath.Join(filepath.Dir(currentFile), "..", "..", "..", "..", ".."))
 	migrationsPath := filepath.Join(repositoryRoot, "bd", "migrations")
-	command := exec.CommandContext(ctx, goose, "-dir", migrationsPath, "postgres", databaseURL, "up")
-	command.Stdout = io.Discard
-	command.Stderr = io.Discard
+	arguments := []string{"-dir", migrationsPath, "postgres", databaseURL, action}
+	arguments = append(arguments, version...)
+	command := exec.CommandContext(ctx, goose, arguments...)
+	var output bytes.Buffer
+	command.Stdout = &output
+	command.Stderr = &output
 	if err := command.Run(); err != nil {
-		return fmt.Errorf("goose up a échoué: %w", err)
+		return fmt.Errorf(
+			"goose %s a échoué: %w: %s",
+			action,
+			err,
+			redactMigrationOutput(output.String(), databaseURL),
+		)
 	}
 	return nil
+}
+
+func redactMigrationOutput(output, databaseURL string) string {
+	output = strings.ReplaceAll(output, databaseURL, "<URL PostgreSQL masquée>")
+	parsed, err := url.Parse(databaseURL)
+	if err == nil && parsed.User != nil {
+		output = strings.ReplaceAll(output, parsed.User.String(), "<identifiants masqués>")
+	}
+	return strings.TrimSpace(output)
 }
 
 func testSchemaName(t *testing.T) string {

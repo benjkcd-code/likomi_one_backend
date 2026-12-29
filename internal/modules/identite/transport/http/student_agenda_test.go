@@ -55,6 +55,7 @@ func TestStudentAgendaHTTPReturnsEventsAndHomework(t *testing.T) {
 		Events: []application.StudentAgendaEvent{{
 			ID:        httpTestCourseID,
 			Type:      "assessment",
+			ClassID:   httpTestClassID,
 			Kind:      "test",
 			Subject:   "Maths",
 			Title:     "Chapitres 3 et 4",
@@ -64,6 +65,7 @@ func TestStudentAgendaHTTPReturnsEventsAndHomework(t *testing.T) {
 		}},
 		Homework: []application.StudentAgendaHomework{{
 			ID:      httpTestClassID,
+			ClassID: httpTestClassID,
 			Subject: "Maths",
 			Title:   "Exercice 12",
 			DueAt:   startsAt,
@@ -100,8 +102,10 @@ func TestStudentAgendaHTTPReturnsEventsAndHomework(t *testing.T) {
 		len(body.Events) != 1 ||
 		len(body.Homework) != 1 ||
 		body.Events[0]["type"] != "assessment" ||
+		body.Events[0]["class_id"] != httpTestClassID ||
 		body.Events[0]["kind"] != "test" ||
 		body.Homework[0]["title"] != "Exercice 12" ||
+		body.Homework[0]["class_id"] != httpTestClassID ||
 		service.calls != 1 ||
 		!service.from.Equal(from) ||
 		!service.to.Equal(to) {
@@ -120,6 +124,7 @@ func TestStudentAgendaHTTPReturnsISOWeekForFlutter(t *testing.T) {
 			{
 				ID:        httpTestCourseID,
 				Type:      "assessment",
+				ClassID:   httpTestClassID,
 				Subject:   "Mathématiques",
 				Title:     "Contrôle",
 				Summary:   "Chapitres 3 et 4",
@@ -135,6 +140,7 @@ func TestStudentAgendaHTTPReturnsISOWeekForFlutter(t *testing.T) {
 			{
 				ID:        "00000000-0000-4000-8000-000000000001",
 				Type:      "announcement",
+				ClassIDs:  []string{httpTestClassID},
 				Kind:      "late",
 				Title:     "Je serai en retard",
 				Body:      "J’arrive dans 15 minutes.",
@@ -144,6 +150,7 @@ func TestStudentAgendaHTTPReturnsISOWeekForFlutter(t *testing.T) {
 			{
 				ID:       "00000000-0000-4000-8000-000000000002",
 				Type:     "announcement",
+				ClassIDs: []string{},
 				Kind:     "homework",
 				Title:    "Devoir",
 				Body:     "Lire le chapitre 2.",
@@ -152,6 +159,7 @@ func TestStudentAgendaHTTPReturnsISOWeekForFlutter(t *testing.T) {
 		},
 		Homework: []application.StudentAgendaHomework{{
 			ID:           httpTestClassID,
+			ClassID:      httpTestClassID,
 			Subject:      "Mathématiques",
 			Title:        "Exercice 12",
 			Instructions: "Questions 1 à 3",
@@ -194,23 +202,26 @@ func TestStudentAgendaHTTPReturnsISOWeekForFlutter(t *testing.T) {
 			Room    string `json:"room"`
 		} `json:"days"`
 		Homework []struct {
+			ClassID string `json:"class_id"`
 			DueAt   string `json:"due_at"`
 			GivenOn string `json:"given_on"`
 		} `json:"homework"`
 		Tests []struct {
-			Title  string `json:"title"`
-			When   string `json:"when"`
-			Topics []struct {
+			ClassID string `json:"class_id"`
+			Title   string `json:"title"`
+			When    string `json:"when"`
+			Topics  []struct {
 				ChapterID string `json:"chapter_id"`
 			} `json:"topics"`
 		} `json:"tests"`
 		Announcements []struct {
-			ID        string  `json:"id"`
-			Kind      string  `json:"kind"`
-			Title     string  `json:"title"`
-			Body      string  `json:"body"`
-			StartsAt  string  `json:"starts_at"`
-			ExpiresAt *string `json:"expires_at"`
+			ClassIDs  []string `json:"class_ids"`
+			ID        string   `json:"id"`
+			Kind      string   `json:"kind"`
+			Title     string   `json:"title"`
+			Body      string   `json:"body"`
+			StartsAt  string   `json:"starts_at"`
+			ExpiresAt *string  `json:"expires_at"`
 		} `json:"announcements"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
@@ -230,14 +241,20 @@ func TestStudentAgendaHTTPReturnsISOWeekForFlutter(t *testing.T) {
 		len(body.Days[6]) != 1 ||
 		body.Days[6][0].Subject != "Histoire" ||
 		len(body.Homework) != 1 ||
+		body.Homework[0].ClassID != httpTestClassID ||
 		body.Homework[0].DueAt != "2026-11-20" ||
 		body.Homework[0].GivenOn != "Donné le Mer. 18 nov." ||
 		len(body.Tests) != 1 ||
+		body.Tests[0].ClassID != httpTestClassID ||
 		body.Tests[0].Title != "Contrôle" ||
 		body.Tests[0].When != "Ven. 20 nov. · 8h" ||
 		len(body.Tests[0].Topics) != 1 ||
 		body.Tests[0].Topics[0].ChapterID != httpTestClassID ||
 		len(body.Announcements) != 2 ||
+		len(body.Announcements[0].ClassIDs) != 1 ||
+		body.Announcements[0].ClassIDs[0] != httpTestClassID ||
+		body.Announcements[1].ClassIDs == nil ||
+		len(body.Announcements[1].ClassIDs) != 0 ||
 		body.Announcements[0].Kind != "late" ||
 		body.Announcements[0].Title != "Je serai en retard" ||
 		body.Announcements[0].Body != "J’arrive dans 15 minutes." ||

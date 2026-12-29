@@ -533,6 +533,147 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErreurAPI"
+  /students/me/changes:
+    get:
+      summary: Retourne les révisions synchronisées des classes actives
+      description: >
+        Réservée à l'élève authentifié. Les quatre domaines sont séparés :
+        notes, documents, chapters et agenda. Une réponse 304 est renvoyée
+        lorsque If-None-Match correspond à l'ETag courant et que le client,
+        s'il fournit alerts_after, a rattrapé son curseur d'alertes. Les révisions
+        d'appartenance invalident également l'ETag. Les tombstones de
+        suppressions et archivages sont conservés sans purge automatique et
+        ne sont visibles que pour les classes actives de l'élève. Les annonces
+        programmées invalident le flux à leur début et à leur expiration.
+        Sans alerts_after, la réponse inclut les 50 alertes les plus récentes
+        des classes actives. Avec alerts_after, elle inclut les alertes dont le
+        curseur est supérieur à cette valeur et renvoie le nouveau alerts_cursor.
+        Les alertes sont enregistrées dans la transaction qui modifie leur
+        domaine et participent au calcul de l'ETag.
+      operationId: listStudentFeedChanges
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
+          description: ETag obtenu précédemment; les formes faibles et les listes HTTP sont acceptées.
+        - name: alerts_after
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+          description: Curseur d'alertes déjà enregistré; permet de récupérer les alertes reçues depuis.
+      responses:
+        "200":
+          description: Révisions courantes des domaines accessibles.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+              example: private, no-cache, max-age=0
+            Vary:
+              schema:
+                type: string
+              example: Authorization
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changes]
+                properties:
+                  changes:
+                    type: object
+                    required: [notes, documents, chapters, agenda, alerts, alerts_cursor, tombstones]
+                    properties:
+                      notes:
+                        $ref: "#/components/schemas/RevisionsClasse"
+                      documents:
+                        $ref: "#/components/schemas/RevisionsClasse"
+                      chapters:
+                        $ref: "#/components/schemas/RevisionsClasse"
+                      agenda:
+                        $ref: "#/components/schemas/RevisionsClasse"
+                      alerts:
+                        type: array
+                        description: >
+                          Les 50 alertes les plus récentes si alerts_after est absent;
+                          sinon toutes les alertes ultérieures au curseur fourni.
+                          Les identifiants restent stables entre deux synchronisations.
+                        items:
+                          type: object
+                          required: [id, type, message, created_at, class_id]
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            type:
+                              type: string
+                              enum: [note, chapter, document, homework, assessment, announcement, room_change, schedule_change]
+                            message:
+                              type: string
+                            created_at:
+                              type: string
+                              format: date-time
+                            class_id:
+                              type: string
+                              format: uuid
+                      alerts_cursor:
+                        type: integer
+                        format: int64
+                        minimum: 0
+                      tombstones:
+                        type: array
+                        items:
+                          type: object
+                          required: [class_id, scope, entity_id, deleted_at]
+                          properties:
+                            class_id:
+                              type: string
+                              format: uuid
+                            scope:
+                              type: string
+                              enum: [notes, documents, chapters, agenda]
+                            entity_id:
+                              type: string
+                              format: uuid
+                            deleted_at:
+                              type: string
+                              format: date-time
+        "304":
+          description: >
+            Les révisions et alertes sont inchangées. Lorsque alerts_after est
+            fourni, ce statut n'est renvoyé que si ce curseur est à jour.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+              example: private, no-cache, max-age=0
+            Vary:
+              schema:
+                type: string
+              example: Authorization
+        "401":
+          description: Session absente ou invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte n'est pas un élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
   /students/class-memberships:
     get:
       summary: Liste les statuts d'adhésion de l'élève authentifié
@@ -2715,9 +2856,11 @@ paths:
       summary: Liste l'agenda de l'élève pour une semaine ISO ou une période
       description: >
         Fournir week au format YYYY-Www pour recevoir le planning de six jours,
-        les devoirs et les contrôles de la semaine. Sinon, fournir from et to :
-        from est inclusif, to exclusif et la période ne peut pas dépasser
-        31 jours. Seules les classes actives de l'élève sont consultées.
+        les devoirs et les contrôles de la semaine. Les devoirs et contrôles
+        incluent leur class_id; les annonces incluent toutes leurs classes
+        actives dans class_ids. Sinon, fournir from et to : from est inclusif,
+        to exclusif et la période ne peut pas dépasser 31 jours. Seules les
+        classes actives de l'élève sont consultées.
       operationId: listStudentAgenda
       security:
         - bearerAuth: []
@@ -4210,6 +4353,23 @@ components:
         type: string
         format: uuid
   schemas:
+    RevisionsClasse:
+      type: array
+      items:
+        type: object
+        additionalProperties: false
+        required: [class_id, revision, updated_at]
+        properties:
+          class_id:
+            type: string
+            format: uuid
+          revision:
+            type: integer
+            format: int64
+            minimum: 0
+          updated_at:
+            type: string
+            format: date-time
     StatutConsentementParental:
       type: object
       required: [status]
@@ -5285,9 +5445,12 @@ components:
           type: array
           items:
             type: object
-            required: [id, subject, title, due_at, given_on, instructions, done]
+            required: [id, class_id, subject, title, due_at, given_on, instructions, done]
             properties:
               id:
+                type: string
+                format: uuid
+              class_id:
                 type: string
                 format: uuid
               subject:
@@ -5315,9 +5478,12 @@ components:
           type: array
           items:
             type: object
-            required: [id, subject, title, when, days_left, summary, topics, material, announced]
+            required: [id, class_id, subject, title, when, days_left, summary, topics, material, announced]
             properties:
               id:
+                type: string
+                format: uuid
+              class_id:
                 type: string
                 format: uuid
               subject:
@@ -5351,11 +5517,17 @@ components:
           type: array
           items:
             type: object
-            required: [id, kind, title, body, starts_at, urgent]
+            required: [id, class_ids, kind, title, body, starts_at, urgent]
             properties:
               id:
                 type: string
                 format: uuid
+              class_ids:
+                type: array
+                description: Classes actives ciblées par cette annonce; vide pour une annonce ciblée directement.
+                items:
+                  type: string
+                  format: uuid
               kind:
                 type: string
                 enum: [homework, late, room_change, test, administration, meeting, general]
@@ -5379,6 +5551,16 @@ components:
         id:
           type: string
           format: uuid
+        class_id:
+          type: string
+          format: uuid
+          description: Classe d'un événement de type assessment.
+        class_ids:
+          type: array
+          description: Classes actives ciblées par un événement de type announcement.
+          items:
+            type: string
+            format: uuid
         type:
           type: string
           enum: [assessment, announcement]
@@ -5418,9 +5600,12 @@ components:
                 format: uuid
     DevoirAgendaEleve:
       type: object
-      required: [id, subject, title, instructions, assigned_at, due_at, done]
+      required: [id, class_id, subject, title, instructions, assigned_at, due_at, done]
       properties:
         id:
+          type: string
+          format: uuid
+        class_id:
           type: string
           format: uuid
         subject:

@@ -95,6 +95,7 @@ VALUES (sqlc.arg('news_id'), sqlc.arg('class_id'), sqlc.arg('role')::account_rol
 -- name: ListStudentAgendaHomework :many
 SELECT
     homework.id,
+    class_subjects.class_id,
     class_subjects.name AS subject,
     homework.title,
     COALESCE(homework.instructions, '')::text AS instructions,
@@ -140,6 +141,7 @@ RETURNING homework_id;
 -- name: ListStudentAgendaAssessments :many
 SELECT
     assessments.id,
+    class_subjects.class_id,
     class_subjects.name AS subject,
     assessments.title,
     COALESCE(assessments.summary, '')::text AS summary,
@@ -176,6 +178,19 @@ ORDER BY assessment_topics.assessment_id, assessment_topics.sort_order;
 -- name: ListStudentAgendaNews :many
 SELECT DISTINCT
     news.id,
+    ARRAY(
+        SELECT DISTINCT class_targets.class_id
+        FROM news_targets AS class_targets
+        WHERE class_targets.news_id = news.id
+          AND class_targets.class_id IN (
+              SELECT class_memberships.class_id
+              FROM class_memberships
+              WHERE class_memberships.student_user_id = sqlc.arg('student_user_id')
+                AND class_memberships.status = 'active'
+          )
+          AND (class_targets.role IS NULL OR class_targets.role = 'student')
+        ORDER BY class_targets.class_id
+    )::uuid[] AS class_ids,
     news.kind,
     news.title,
     news.body,

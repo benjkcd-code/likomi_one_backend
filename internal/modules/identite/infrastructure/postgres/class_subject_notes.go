@@ -30,7 +30,24 @@ func (r *Repository) SaveTeacherClassSubjectNote(
 		return application.ErrTeacherCourseNotFound
 	}
 
-	result, err := r.pool.Exec(ctx, `
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("ouvrir la transaction de la note partagée: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var previousContent string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE((
+			SELECT content
+			FROM class_subject_notes
+			WHERE class_subject_id = $1
+		), '')
+	`, subjectUUID).Scan(&previousContent); err != nil {
+		return fmt.Errorf("lire la note partagée précédente: %w", err)
+	}
+
+	result, err := tx.Exec(ctx, `
 		INSERT INTO class_subject_notes (
 			class_subject_id, updated_by, content, created_at, updated_at
 		)
@@ -57,6 +74,58 @@ func (r *Repository) SaveTeacherClassSubjectNote(
 	}
 	if result.RowsAffected() == 0 {
 		return application.ErrTeacherCourseNotFound
+	}
+	if strings.TrimSpace(content) == "" {
+		if err := addClassFeedTombstoneTx(
+			ctx,
+			tx,
+			classUUID,
+			application.FeedScopeNotes,
+			subjectUUID,
+		); err != nil {
+			return fmt.Errorf("enregistrer la suppression de la note partagée: %w", err)
+		}
+	} else if err := removeClassFeedTombstoneTx(
+		ctx,
+		tx,
+		classUUID,
+		application.FeedScopeNotes,
+		subjectUUID,
+	); err != nil {
+		return fmt.Errorf("réactiver la note partagée: %w", err)
+	}
+	if strings.TrimSpace(content) != "" &&
+		strings.TrimSpace(content) != strings.TrimSpace(previousContent) {
+		var subjectName string
+		if err := tx.QueryRow(ctx, `
+			SELECT name
+			FROM class_subjects
+			WHERE id = $1 AND class_id = $2
+		`, subjectUUID, classUUID).Scan(&subjectName); err != nil {
+			return fmt.Errorf("lire la matière de la note partagée: %w", err)
+		}
+		if err := addClassFeedAlertTx(
+			ctx,
+			tx,
+			classUUID,
+			subjectUUID,
+			"note",
+			"Une note de "+subjectName+" a été mise à jour.",
+			nil,
+		); err != nil {
+			return err
+		}
+	}
+	if err := touchClassFeedVersionTx(
+		ctx,
+		tx,
+		classUUID,
+		application.FeedScopeNotes,
+	); err != nil {
+		return fmt.Errorf("incrémenter la révision des notes: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("valider la note partagée: %w", err)
 	}
 	return nil
 }
