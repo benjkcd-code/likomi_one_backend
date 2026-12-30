@@ -84,6 +84,16 @@ type SacFileReference struct {
 	Key    string
 }
 
+type StudentClassDocument struct {
+	ID        string
+	Title     string
+	Content   string
+	Summary   string
+	FileName  string
+	MimeType  string
+	SizeBytes int64
+}
+
 type SacRepository interface {
 	ListSacDocuments(context.Context, domaine.UserID) ([]SacDocument, error)
 	CreateSacDocument(
@@ -99,6 +109,17 @@ type SacRepository interface {
 	MarkSacDocumentsSynced(context.Context, domaine.UserID) (int64, error)
 	GetSacDocumentFile(context.Context, domaine.UserID, string) (SacFileReference, error)
 	GetStudentChapterDocumentFile(
+		context.Context,
+		domaine.UserID,
+		string,
+		string,
+	) (SacFileReference, error)
+	ListStudentClassDocuments(
+		context.Context,
+		domaine.UserID,
+		string,
+	) ([]StudentClassDocument, error)
+	GetStudentClassDocumentFile(
 		context.Context,
 		domaine.UserID,
 		string,
@@ -546,6 +567,79 @@ func (s *SacService) StudentChapterDocumentLink(
 		ctx,
 		principal.UserID(),
 		chapterID,
+		documentID,
+	)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if fichier.Key == "" {
+		return "", time.Time{}, ErrSacDocumentNotFound
+	}
+	magasin, ok := s.storageFor(fichier.Bucket)
+	if !ok {
+		return "", time.Time{}, fmt.Errorf("le bucket %q du fichier n'est pas configuré", fichier.Bucket)
+	}
+	if magasin == nil {
+		return "", time.Time{}, ErrSacStorageUnavailable
+	}
+	expire := time.Now().Add(s.lienDuree)
+	lien, err := magasin.URLTemporaire(ctx, fichier.Key, s.lienDuree)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return lien, expire, nil
+}
+
+func (s *SacService) StudentClassDocuments(
+	ctx context.Context,
+	principal Principal,
+	subjectID string,
+) ([]StudentClassDocument, error) {
+	if !principal.IsAuthenticated() {
+		return nil, ErrUnauthenticated
+	}
+	if !principal.HasRole(domaine.RoleStudent) {
+		return nil, ErrStudentRoleRequired
+	}
+	subjectID = strings.TrimSpace(subjectID)
+	if !uuidPattern.MatchString(subjectID) {
+		return nil, ErrSacDocumentNotFound
+	}
+	documents, err := s.repository.ListStudentClassDocuments(
+		ctx,
+		principal.UserID(),
+		subjectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if documents == nil {
+		documents = []StudentClassDocument{}
+	}
+	return documents, nil
+}
+
+func (s *SacService) StudentClassDocumentLink(
+	ctx context.Context,
+	principal Principal,
+	subjectID string,
+	documentID string,
+) (string, time.Time, error) {
+	if !principal.IsAuthenticated() {
+		return "", time.Time{}, ErrUnauthenticated
+	}
+	if !principal.HasRole(domaine.RoleStudent) {
+		return "", time.Time{}, ErrStudentRoleRequired
+	}
+	subjectID = strings.TrimSpace(subjectID)
+	documentID = strings.TrimSpace(documentID)
+	if !uuidPattern.MatchString(subjectID) || !uuidPattern.MatchString(documentID) {
+		return "", time.Time{}, ErrSacDocumentNotFound
+	}
+	fichier, err := s.repository.GetStudentClassDocumentFile(
+		ctx,
+		principal.UserID(),
+		subjectID,
 		documentID,
 	)
 	if err != nil {

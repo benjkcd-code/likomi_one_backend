@@ -357,6 +357,86 @@ func (r *Repository) GetStudentChapterDocumentFile(
 	}, nil
 }
 
+func (r *Repository) ListStudentClassDocuments(
+	ctx context.Context,
+	studentID domaine.UserID,
+	subjectID string,
+) ([]application.StudentClassDocument, error) {
+	studentUUID, err := uuidValue(studentID.String())
+	if err != nil {
+		return nil, err
+	}
+	subjectUUID, err := uuidValue(subjectID)
+	if err != nil {
+		return nil, application.ErrSacDocumentNotFound
+	}
+	rows, err := r.queries.ListStudentClassDocuments(
+		ctx,
+		genere.ListStudentClassDocumentsParams{
+			StudentUserID: studentUUID,
+			SubjectID:     subjectUUID,
+		},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("lire les documents partagés avec l'élève: %w", err)
+	}
+	documents := make([]application.StudentClassDocument, 0, len(rows))
+	for _, row := range rows {
+		id, err := uuidString(row.ID)
+		if err != nil {
+			return nil, fmt.Errorf("convertir l'identifiant du document partagé: %w", err)
+		}
+		documents = append(documents, application.StudentClassDocument{
+			ID:        id,
+			Title:     row.Title,
+			Content:   row.Content,
+			Summary:   row.Summary,
+			FileName:  row.FileName,
+			MimeType:  row.FileMimeType,
+			SizeBytes: row.FileSizeBytes,
+		})
+	}
+	return documents, nil
+}
+
+func (r *Repository) GetStudentClassDocumentFile(
+	ctx context.Context,
+	studentID domaine.UserID,
+	subjectID string,
+	documentID string,
+) (application.SacFileReference, error) {
+	studentUUID, err := uuidValue(studentID.String())
+	if err != nil {
+		return application.SacFileReference{}, err
+	}
+	subjectUUID, err := uuidValue(subjectID)
+	if err != nil {
+		return application.SacFileReference{}, application.ErrSacDocumentNotFound
+	}
+	documentUUID, err := uuidValue(documentID)
+	if err != nil {
+		return application.SacFileReference{}, application.ErrSacDocumentNotFound
+	}
+	row, err := r.queries.GetStudentClassDocumentFile(
+		ctx,
+		genere.GetStudentClassDocumentFileParams{
+			StudentUserID: studentUUID,
+			SubjectID:     subjectUUID,
+			DocumentID:    documentUUID,
+		},
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return application.SacFileReference{}, application.ErrSacDocumentNotFound
+	}
+	if err != nil {
+		return application.SacFileReference{}, fmt.Errorf("lire le fichier du document partagé: %w", err)
+	}
+	return application.SacFileReference{
+		Bucket: row.StorageBucket,
+		Key:    row.StorageKey,
+	}, nil
+}
+
 func (r *Repository) ListSacPlaylists(
 	ctx context.Context,
 	ownerID domaine.UserID,

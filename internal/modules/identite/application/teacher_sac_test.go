@@ -29,17 +29,20 @@ type sacRepositoryStub struct {
 	deletedFile SacFileReference
 	deleteErr   error
 
-	fileRef         SacFileReference
-	fileErr         error
-	studentFileRef  SacFileReference
-	studentFileErr  error
-	updatedID       string
-	syncCount       int64
-	classIDs        []string
-	classCheckErr   error
-	classCheckCount int
-	classCheckID    string
-	calls           int
+	fileRef              SacFileReference
+	fileErr              error
+	studentFileRef       SacFileReference
+	studentFileErr       error
+	classDocuments       []StudentClassDocument
+	classDocumentFileRef SacFileReference
+	classDocumentFileErr error
+	updatedID            string
+	syncCount            int64
+	classIDs             []string
+	classCheckErr        error
+	classCheckCount      int
+	classCheckID         string
+	calls                int
 }
 
 func (s *sacRepositoryStub) ListSacDocuments(context.Context, domaine.UserID) ([]SacDocument, error) {
@@ -103,6 +106,25 @@ func (s *sacRepositoryStub) GetStudentChapterDocumentFile(
 ) (SacFileReference, error) {
 	s.calls++
 	return s.studentFileRef, s.studentFileErr
+}
+
+func (s *sacRepositoryStub) ListStudentClassDocuments(
+	_ context.Context,
+	_ domaine.UserID,
+	_ string,
+) ([]StudentClassDocument, error) {
+	s.calls++
+	return s.classDocuments, nil
+}
+
+func (s *sacRepositoryStub) GetStudentClassDocumentFile(
+	_ context.Context,
+	_ domaine.UserID,
+	_ string,
+	_ string,
+) (SacFileReference, error) {
+	s.calls++
+	return s.classDocumentFileRef, s.classDocumentFileErr
 }
 
 func (s *sacRepositoryStub) ListTeacherClassSacDocumentIDs(
@@ -534,6 +556,71 @@ func TestSacServiceRejectsTeacherForStudentChapterDocumentLink(t *testing.T) {
 	)
 	if !errors.Is(err, ErrStudentRoleRequired) || repository.calls != 0 {
 		t.Fatalf("accès non-élève accepté: erreur=%v appels=%d", err, repository.calls)
+	}
+}
+
+func TestSacServiceListsClassDocumentsForStudent(t *testing.T) {
+	expected := []StudentClassDocument{{ID: sacDocumentID, Title: "Cours partagé"}}
+	repository := &sacRepositoryStub{classDocuments: expected}
+	service := nouveauSacService(t, repository, nil)
+
+	documents, err := service.StudentClassDocuments(
+		context.Background(),
+		authenticatedPrincipal(testUserID, domaine.RoleStudent),
+		sacDocumentID,
+	)
+	if err != nil {
+		t.Fatalf("StudentClassDocuments() erreur inattendue: %v", err)
+	}
+	if len(documents) != 1 || documents[0].Title != expected[0].Title {
+		t.Fatalf("documents inattendus: %+v", documents)
+	}
+	if repository.calls != 1 {
+		t.Fatalf("nombre d'appels au dépôt inattendu: %d", repository.calls)
+	}
+}
+
+func TestSacServiceRejectsUnauthorizedClassDocumentReads(t *testing.T) {
+	repository := &sacRepositoryStub{}
+	service := nouveauSacService(t, repository, nil)
+
+	if _, err := service.StudentClassDocuments(
+		context.Background(),
+		authenticatedPrincipal(testUserID, domaine.RoleTeacher),
+		sacDocumentID,
+	); !errors.Is(err, ErrStudentRoleRequired) {
+		t.Fatalf("le rôle professeur doit être refusé, erreur=%v", err)
+	}
+	if _, err := service.StudentClassDocuments(
+		context.Background(),
+		authenticatedPrincipal(testUserID, domaine.RoleStudent),
+		"invalid",
+	); !errors.Is(err, ErrSacDocumentNotFound) {
+		t.Fatalf("l'identifiant matière invalide doit être refusé, erreur=%v", err)
+	}
+	if repository.calls != 0 {
+		t.Fatalf("le dépôt ne doit pas être appelé pour les requêtes refusées, appels=%d", repository.calls)
+	}
+}
+
+func TestSacServiceCreatesTemporaryLinkForSharedClassDocument(t *testing.T) {
+	repository := &sacRepositoryStub{
+		classDocumentFileRef: SacFileReference{Bucket: "sac", Key: "teacher/document.pdf"},
+	}
+	magasin := &sacStorageStub{signedURL: "https://exemple.test/document.pdf"}
+	service := nouveauSacService(t, repository, magasin)
+
+	link, expiresAt, err := service.StudentClassDocumentLink(
+		context.Background(),
+		authenticatedPrincipal(testUserID, domaine.RoleStudent),
+		sacDocumentID,
+		sacDocumentID,
+	)
+	if err != nil {
+		t.Fatalf("StudentClassDocumentLink() erreur inattendue: %v", err)
+	}
+	if link != magasin.signedURL || !expiresAt.After(time.Now()) {
+		t.Fatalf("lien=%q expiration=%s", link, expiresAt)
 	}
 }
 

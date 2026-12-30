@@ -307,6 +307,94 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		notebookChapterID, notebookAttachmentID); err != nil {
 		t.Fatalf("attacher le fichier au chapitre: %v", err)
 	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO class_sac_documents (
+			class_id, teacher_user_id, document_id, class_subject_id, sort_order
+		)
+		VALUES ($1, $2, $3, $4, 0), ($1, $2, $5, $4, 1)`,
+		notebookClassID,
+		createdUserID.String(),
+		notebookCourseID,
+		notebookSubjectID,
+		notebookAttachmentID); err != nil {
+		t.Fatalf("associer les documents partagés à la classe: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO teacher_class_document_sharing_settings (
+			class_id, teacher_user_id, subject_id, target_student_ids,
+			target_students, target_parents, duration_hours
+		)
+		VALUES ($1, $2, $3, '{}'::uuid[], true, false, 24)`,
+		notebookClassID, createdUserID.String(), notebookSubjectID); err != nil {
+		t.Fatalf("configurer le partage des documents de classe: %v", err)
+	}
+	sharedDocuments, err := repository.ListStudentClassDocuments(
+		ctx,
+		createdUserID,
+		notebookSubjectID,
+	)
+	if err != nil || len(sharedDocuments) != 2 ||
+		sharedDocuments[0].ID != notebookCourseID ||
+		sharedDocuments[0].Content != "Une fonction affine s'écrit f(x) = ax + b." ||
+		sharedDocuments[1].ID != notebookAttachmentID ||
+		sharedDocuments[1].FileName != "images.jpeg" ||
+		sharedDocuments[1].MimeType != "image/jpeg" {
+		t.Fatalf("documents partagés inattendus: %+v, erreur=%v", sharedDocuments, err)
+	}
+	sharedFileReference, err := repository.GetStudentClassDocumentFile(
+		ctx,
+		createdUserID,
+		notebookSubjectID,
+		notebookAttachmentID,
+	)
+	if err != nil ||
+		sharedFileReference.Bucket != "sac" ||
+		sharedFileReference.Key != "teachers/test/images.jpeg" {
+		t.Fatalf("fichier de classe partagé inattendu: %+v, erreur=%v", sharedFileReference, err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		UPDATE teacher_class_document_sharing_settings
+		SET target_students = false, target_parents = true
+		WHERE class_id = $1 AND teacher_user_id = $2`,
+		notebookClassID, createdUserID.String()); err != nil {
+		t.Fatalf("désactiver le partage aux élèves: %v", err)
+	}
+	sharedDocuments, err = repository.ListStudentClassDocuments(ctx, createdUserID, notebookSubjectID)
+	if err != nil || len(sharedDocuments) != 0 {
+		t.Fatalf("un partage réservé aux parents ne doit pas être listé: documents=%+v erreur=%v", sharedDocuments, err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		UPDATE teacher_class_document_sharing_settings
+		SET target_students = true,
+		    target_parents = false,
+		    target_student_ids = ARRAY['99999999-9999-4999-8999-999999999999']::uuid[]
+		WHERE class_id = $1 AND teacher_user_id = $2`,
+		notebookClassID, createdUserID.String()); err != nil {
+		t.Fatalf("restreindre le destinataire du partage: %v", err)
+	}
+	sharedDocuments, err = repository.ListStudentClassDocuments(ctx, createdUserID, notebookSubjectID)
+	if err != nil || len(sharedDocuments) != 0 {
+		t.Fatalf("l'élève hors cible doit rester exclu: documents=%+v erreur=%v", sharedDocuments, err)
+	}
+	if _, err := repository.GetStudentClassDocumentFile(
+		ctx,
+		createdUserID,
+		notebookSubjectID,
+		notebookAttachmentID,
+	); !errors.Is(err, application.ErrSacDocumentNotFound) {
+		t.Fatalf("le fichier hors cible doit rester inaccessible: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `
+		UPDATE teacher_class_document_sharing_settings
+		SET target_student_ids = '{}'::uuid[], updated_at = now() - interval '25 hours'
+		WHERE class_id = $1 AND teacher_user_id = $2`,
+		notebookClassID, createdUserID.String()); err != nil {
+		t.Fatalf("faire expirer le partage de classe: %v", err)
+	}
+	sharedDocuments, err = repository.ListStudentClassDocuments(ctx, createdUserID, notebookSubjectID)
+	if err != nil || len(sharedDocuments) != 0 {
+		t.Fatalf("un partage expiré ne doit pas être listé: documents=%+v erreur=%v", sharedDocuments, err)
+	}
 	const overdueChapterID = "10777777-7777-4777-8777-777777777777"
 	const overduePartID = "10888888-8888-4888-8888-888888888888"
 	if _, err := testPool.Exec(ctx, `

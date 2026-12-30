@@ -49,6 +49,81 @@ WHERE class_memberships.student_user_id = sqlc.arg('student_user_id')
   AND syllabus_chapters.id = sqlc.arg('chapter_id')
   AND sac_documents.id = sqlc.arg('document_id');
 
+-- name: ListStudentClassDocuments :many
+SELECT
+    sac_documents.id,
+    sac_documents.title,
+    sac_documents.content,
+    sac_documents.summary,
+    COALESCE(files.original_name, '') AS file_name,
+    COALESCE(files.mime_type, '') AS file_mime_type,
+    COALESCE(files.size_bytes, 0)::bigint AS file_size_bytes
+FROM class_memberships
+JOIN class_subjects
+    ON class_subjects.class_id = class_memberships.class_id
+JOIN teacher_class_document_sharing_settings
+    ON teacher_class_document_sharing_settings.class_id = class_subjects.class_id
+   AND teacher_class_document_sharing_settings.subject_id = class_subjects.id
+JOIN class_sac_documents
+    ON class_sac_documents.class_id = class_subjects.class_id
+   AND class_sac_documents.teacher_user_id = teacher_class_document_sharing_settings.teacher_user_id
+   AND (
+       class_sac_documents.class_subject_id IS NULL
+       OR class_sac_documents.class_subject_id = class_subjects.id
+   )
+JOIN sac_documents
+    ON sac_documents.id = class_sac_documents.document_id
+   AND sac_documents.owner_user_id = teacher_class_document_sharing_settings.teacher_user_id
+LEFT JOIN files ON files.id = sac_documents.file_id
+WHERE class_memberships.student_user_id = sqlc.arg('student_user_id')
+  AND class_memberships.status = 'active'
+  AND class_subjects.id = sqlc.arg('subject_id')
+  AND teacher_class_document_sharing_settings.target_students
+  AND (
+      cardinality(teacher_class_document_sharing_settings.target_student_ids) = 0
+      OR class_memberships.student_user_id = ANY(teacher_class_document_sharing_settings.target_student_ids)
+  )
+  AND (
+      teacher_class_document_sharing_settings.duration_hours IS NULL
+      OR teacher_class_document_sharing_settings.updated_at
+         + make_interval(hours => teacher_class_document_sharing_settings.duration_hours) > now()
+  )
+ORDER BY class_sac_documents.sort_order, sac_documents.title, sac_documents.id;
+
+-- name: GetStudentClassDocumentFile :one
+SELECT files.storage_bucket, files.storage_key
+FROM class_memberships
+JOIN class_subjects
+    ON class_subjects.class_id = class_memberships.class_id
+JOIN teacher_class_document_sharing_settings
+    ON teacher_class_document_sharing_settings.class_id = class_subjects.class_id
+   AND teacher_class_document_sharing_settings.subject_id = class_subjects.id
+JOIN class_sac_documents
+    ON class_sac_documents.class_id = class_subjects.class_id
+   AND class_sac_documents.teacher_user_id = teacher_class_document_sharing_settings.teacher_user_id
+   AND (
+       class_sac_documents.class_subject_id IS NULL
+       OR class_sac_documents.class_subject_id = class_subjects.id
+   )
+JOIN sac_documents
+    ON sac_documents.id = class_sac_documents.document_id
+   AND sac_documents.owner_user_id = teacher_class_document_sharing_settings.teacher_user_id
+JOIN files ON files.id = sac_documents.file_id
+WHERE class_memberships.student_user_id = sqlc.arg('student_user_id')
+  AND class_memberships.status = 'active'
+  AND class_subjects.id = sqlc.arg('subject_id')
+  AND sac_documents.id = sqlc.arg('document_id')
+  AND teacher_class_document_sharing_settings.target_students
+  AND (
+      cardinality(teacher_class_document_sharing_settings.target_student_ids) = 0
+      OR class_memberships.student_user_id = ANY(teacher_class_document_sharing_settings.target_student_ids)
+  )
+  AND (
+      teacher_class_document_sharing_settings.duration_hours IS NULL
+      OR teacher_class_document_sharing_settings.updated_at
+         + make_interval(hours => teacher_class_document_sharing_settings.duration_hours) > now()
+  );
+
 -- name: CreateSacFile :one
 INSERT INTO files (owner_user_id, storage_bucket, storage_key, original_name, mime_type, size_bytes)
 VALUES (

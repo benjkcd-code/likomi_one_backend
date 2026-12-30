@@ -1875,6 +1875,146 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErreurAPI"
+  /teachers/classes/{classId}/attendance/{date}:
+    parameters:
+      - name: classId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: date
+        in: path
+        required: true
+        schema:
+          type: string
+          format: date
+    get:
+      summary: Lit l'appel d'une classe pour une journée
+      description: >
+        Les élèves sans enregistrement ne figurent pas dans `records`.
+        L'accès est limité aux classes gérées par le professeur connecté.
+      operationId: readTeacherClassAttendance
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Les statuts enregistrés pour la journée.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [records]
+                properties:
+                  records:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [student_id, status]
+                      properties:
+                        student_id:
+                          type: string
+                          format: uuid
+                        status:
+                          type: string
+                          enum: [present, absent]
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La classe est introuvable ou n'appartient pas au professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: Les présences ne peuvent pas être lues.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+    put:
+      summary: Enregistre l'appel complet d'une classe pour une journée
+      description: >
+        La liste doit contenir exactement les élèves actuellement actifs.
+        Répéter la requête remplace les mêmes statuts sans créer de doublon.
+        Une case décochée est enregistrée avec le statut `absent`.
+      operationId: replaceTeacherClassAttendance
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [records]
+              properties:
+                records:
+                  type: array
+                  maxItems: 2000
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [student_id, status]
+                    properties:
+                      student_id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum: [present, absent]
+      responses:
+        "204":
+          description: L'appel de la journée a été enregistré.
+        "400":
+          description: La date ou la liste de présences est invalide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La classe est introuvable ou n'appartient pas au professeur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "409":
+          description: La liste des élèves actifs a changé depuis son chargement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: Les présences ne peuvent pas être enregistrées.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
   /teachers/classes/{classId}/join-code:
     post:
       summary: Régénère le code de rattachement d'une classe
@@ -2716,6 +2856,138 @@ paths:
                 $ref: "#/components/schemas/ErreurAPI"
         "404":
           description: Le document n'est pas attaché à un chapitre accessible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "503":
+          description: Le stockage privé n'est pas disponible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: L'accès au document a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/subjects/{subjectId}/class-documents:
+    get:
+      summary: Liste les documents de classe partagés avec l'élève
+      description: >
+        Ne renvoie que les documents de la matière demandée si l'élève a une
+        adhésion active, est destinataire du partage et que celui-ci n'a pas
+        expiré. Les documents sans fichier restent accessibles comme texte.
+      operationId: listStudentClassDocuments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: subjectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Documents de classe actuellement partagés avec l'élève.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [documents]
+                properties:
+                  documents:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, title, content, summary, file_name, mime_type, size_bytes]
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        title:
+                          type: string
+                        content:
+                          type: string
+                        summary:
+                          type: string
+                        file_name:
+                          type: string
+                        mime_type:
+                          type: string
+                        size_bytes:
+                          type: integer
+                          format: int64
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: La matière n'est pas accessible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "500":
+          description: La lecture des documents de classe a échoué.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+  /students/me/subjects/{subjectId}/class-documents/{documentId}:
+    get:
+      summary: Ouvre un fichier de classe partagé avec l'élève
+      description: >
+        Vérifie de nouveau l'adhésion, la matière, le destinataire et
+        l'expiration avant de rediriger vers une URL temporaire du stockage privé.
+      operationId: openStudentClassDocument
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: subjectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "307":
+          description: Redirection vers une URL temporaire privée du document.
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        "401":
+          description: Une session Bearer valide est requise.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "403":
+          description: Le compte connecté n'a pas le rôle élève.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErreurAPI"
+        "404":
+          description: Le document n'est pas partagé avec cet élève.
           content:
             application/json:
               schema:

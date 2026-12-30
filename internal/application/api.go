@@ -422,6 +422,11 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("composer l'accès aux documents de chapitre élève: %w", err)
 	}
+	studentClassDocumentsHandler, studentClassDocumentLinkHandler, err :=
+		identitehttp.NewStudentClassDocumentsHandlers(sacService, dependances.Journal)
+	if err != nil {
+		return nil, fmt.Errorf("composer l'accès aux documents partagés de classe élève: %w", err)
+	}
 	classSacDocumentsService, err := identiteapplication.NewClassSacDocumentsService(repository)
 	if err != nil {
 		return nil, fmt.Errorf("composer les documents de classe: %w", err)
@@ -642,6 +647,17 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	)
 	if err != nil {
 		return nil, fmt.Errorf("composer l'endpoint des élèves: %w", err)
+	}
+	teacherClassAttendance, err := identiteapplication.NewTeacherClassAttendance(repository)
+	if err != nil {
+		return nil, fmt.Errorf("composer les présences de classe: %w", err)
+	}
+	teacherClassAttendanceHandler, err := identitehttp.NewTeacherClassAttendanceHandler(
+		teacherClassAttendance,
+		dependances.Journal,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("composer l'endpoint des présences de classe: %w", err)
 	}
 	addClassSubject, err := identiteapplication.NewAddClassSubject(repository)
 	if err != nil {
@@ -896,6 +912,14 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 		requireSession(studentChapterDocumentHandler).ServeHTTP,
 	)
 	handler.Get(
+		"/api/v1/students/me/subjects/{subjectId}/class-documents",
+		requireSession(studentClassDocumentsHandler).ServeHTTP,
+	)
+	handler.Get(
+		"/api/v1/students/me/subjects/{subjectId}/class-documents/{documentId}",
+		requireSession(studentClassDocumentLinkHandler).ServeHTTP,
+	)
+	handler.Get(
 		"/api/v1/students/me/shared-class-notes",
 		requireSession(listStudentSharedClassSubjectNotesHandler).ServeHTTP,
 	)
@@ -1075,6 +1099,14 @@ func NouveauRouteurAPI(dependances Dependances) (http.Handler, error) {
 	handler.Get(
 		"/api/v1/teachers/classes/{classId}/students",
 		requireSession(http.HandlerFunc(listClassStudentsHandler)).ServeHTTP,
+	)
+	handler.Get(
+		"/api/v1/teachers/classes/{classId}/attendance/{date}",
+		requireSession(teacherClassAttendanceHandler).ServeHTTP,
+	)
+	handler.Put(
+		"/api/v1/teachers/classes/{classId}/attendance/{date}",
+		requireSession(teacherClassAttendanceHandler).ServeHTTP,
 	)
 	handler.Post(
 		"/api/v1/teachers/classes/join",

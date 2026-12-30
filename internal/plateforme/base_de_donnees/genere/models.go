@@ -350,6 +350,17 @@ type Class struct {
 	CreatedAt         pgtype.Timestamptz
 }
 
+type ClassFeedAlert struct {
+	ID          pgtype.UUID
+	Cursor      int64
+	ClassID     pgtype.UUID
+	EntityID    pgtype.UUID
+	Type        string
+	Message     string
+	CreatedAt   pgtype.Timestamptz
+	AvailableAt pgtype.Timestamptz
+}
+
 type ClassFeedTombstone struct {
 	ClassID   pgtype.UUID
 	Scope     string
@@ -879,6 +890,15 @@ type SyllabusPart struct {
 	SortOrder   int32
 	IsCompleted bool
 	CompletedOn pgtype.Date
+}
+
+type TeacherClassAttendanceRecord struct {
+	ClassID        pgtype.UUID
+	AttendanceDate pgtype.Date
+	StudentUserID  pgtype.UUID
+	Status         AttendanceStatus
+	MarkedBy       pgtype.UUID
+	UpdatedAt      pgtype.Timestamptz
 }
 
 type TeacherClassDocumentSharingSetting struct {

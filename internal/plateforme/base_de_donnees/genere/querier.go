@@ -72,6 +72,7 @@ type Querier interface {
 	GetSchool(ctx context.Context, schoolID pgtype.UUID) (GetSchoolRow, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (GetSessionByTokenHashRow, error)
 	GetStudentChapterDocumentFile(ctx context.Context, arg GetStudentChapterDocumentFileParams) (GetStudentChapterDocumentFileRow, error)
+	GetStudentClassDocumentFile(ctx context.Context, arg GetStudentClassDocumentFileParams) (GetStudentClassDocumentFileRow, error)
 	GetStudentConsentState(ctx context.Context, childUserID pgtype.UUID) (GetStudentConsentStateRow, error)
 	GetStudentFreeNote(ctx context.Context, arg GetStudentFreeNoteParams) (GetStudentFreeNoteRow, error)
 	GetStudentPreferences(ctx context.Context, userID pgtype.UUID) (StudentPreference, error)
@@ -99,6 +100,7 @@ type Querier interface {
 	ListStudentAgendaHomework(ctx context.Context, arg ListStudentAgendaHomeworkParams) ([]ListStudentAgendaHomeworkRow, error)
 	ListStudentAgendaNews(ctx context.Context, arg ListStudentAgendaNewsParams) ([]ListStudentAgendaNewsRow, error)
 	ListStudentChapterDocuments(ctx context.Context, studentUserID pgtype.UUID) ([]ListStudentChapterDocumentsRow, error)
+	ListStudentClassDocuments(ctx context.Context, arg ListStudentClassDocumentsParams) ([]ListStudentClassDocumentsRow, error)
 	ListStudentClassFeedTombstones(ctx context.Context, studentUserID pgtype.UUID) ([]ClassFeedTombstone, error)
 	ListStudentClassFeedVersions(ctx context.Context, studentUserID pgtype.UUID) ([]ListStudentClassFeedVersionsRow, error)
 	ListStudentClassMemberships(ctx context.Context, studentUserID pgtype.UUID) ([]ListStudentClassMembershipsRow, error)
@@ -108,6 +110,7 @@ type Querier interface {
 	ListStudentDashboardLessons(ctx context.Context, arg ListStudentDashboardLessonsParams) ([]ListStudentDashboardLessonsRow, error)
 	ListStudentFreeNotes(ctx context.Context, studentUserID pgtype.UUID) ([]ListStudentFreeNotesRow, error)
 	ListStudentSchedule(ctx context.Context, studentUserID pgtype.UUID) ([]ListStudentScheduleRow, error)
+	ListTeacherClassAttendance(ctx context.Context, arg ListTeacherClassAttendanceParams) ([]ListTeacherClassAttendanceRow, error)
 	ListTeacherClassSacDocumentIDs(ctx context.Context, arg ListTeacherClassSacDocumentIDsParams) ([]pgtype.UUID, error)
 	ListTeacherCourseBlocks(ctx context.Context, teacherUserID pgtype.UUID) ([]CourseBlock, error)
 	ListTeacherCourseSections(ctx context.Context, teacherUserID pgtype.UUID) ([]CourseSection, error)
@@ -141,6 +144,7 @@ type Querier interface {
 	UpdateSacDocumentText(ctx context.Context, arg UpdateSacDocumentTextParams) (int64, error)
 	UpdateStudentFreeNote(ctx context.Context, arg UpdateStudentFreeNoteParams) (pgtype.UUID, error)
 	UpdateTeacherCourse(ctx context.Context, arg UpdateTeacherCourseParams) (UpdateTeacherCourseRow, error)
+	UpsertTeacherClassAttendanceRecord(ctx context.Context, arg UpsertTeacherClassAttendanceRecordParams) error
 	ValidateCourseSource(ctx context.Context, arg ValidateCourseSourceParams) (int64, error)
 }
 

@@ -426,6 +426,22 @@ CREATE TABLE attendance_records (
     PRIMARY KEY (attendance_session_id, student_user_id)
 );
 
+CREATE TABLE teacher_class_attendance_records (
+    class_id uuid NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    attendance_date date NOT NULL,
+    student_user_id uuid NOT NULL,
+    status attendance_status NOT NULL CHECK (status IN ('present', 'absent')),
+    marked_by uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (class_id, attendance_date, student_user_id),
+    FOREIGN KEY (class_id, student_user_id)
+        REFERENCES class_memberships(class_id, student_user_id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX teacher_class_attendance_date_idx
+    ON teacher_class_attendance_records (class_id, attendance_date);
+
 CREATE TABLE absences (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     attendance_session_id uuid NOT NULL,
