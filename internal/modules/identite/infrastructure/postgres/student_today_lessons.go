@@ -68,14 +68,14 @@ func (r *Repository) ReadStudentTodayLessons(
 			COALESCE(schools.name, ''),
 			class_subject_schedule_slots.time_label,
 			class_subject_schedule_slots.room,
-			today_chapters.title
+			COALESCE(today_chapters.title, class_subjects.name)
 		FROM student_classes
 		JOIN classes ON classes.id = student_classes.class_id
 		JOIN class_subjects ON class_subjects.class_id = classes.id
 		JOIN class_subject_schedule_slots
 		  ON class_subject_schedule_slots.class_subject_id = class_subjects.id
 		 AND class_subject_schedule_slots.weekday = $2
-		JOIN LATERAL (
+		LEFT JOIN LATERAL (
 			SELECT syllabus_chapters.title
 			FROM syllabus_chapters
 			WHERE syllabus_chapters.class_subject_id = class_subjects.id

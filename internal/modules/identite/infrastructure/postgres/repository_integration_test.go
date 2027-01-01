@@ -419,6 +419,14 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 		notebookSubjectID); err != nil {
 		t.Fatalf("créer le créneau récurrent du tableau de bord: %v", err)
 	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO class_subject_schedule_slots (
+			class_subject_id, weekday, time_label, room
+		)
+		VALUES ($1, 7, '11h – 12h', 'A2')`,
+		secondNotebookSubjectID); err != nil {
+		t.Fatalf("créer le créneau sans chapitre du tableau de bord: %v", err)
+	}
 	const todayLessonID = "10444444-4444-4444-8444-444444444444"
 	today := time.Date(2026, 11, 22, 0, 0, 0, 0, time.FixedZone("Africa/Brazzaville", 3600))
 	if _, err := testPool.Exec(ctx, `
@@ -504,14 +512,19 @@ func TestRepositoryPostgreSQL(t *testing.T) {
 	}
 	studentToday, err := repository.ReadStudentTodayLessons(ctx, createdUserID, today)
 	studentLessons := studentToday.Lessons
-	if err != nil || len(studentLessons) != 1 ||
+	if err != nil || len(studentLessons) != 2 ||
 		studentLessons[0].ID != todayLessonID ||
 		studentLessons[0].Title != "Fonctions affines" ||
 		studentLessons[0].StartsAt.Hour() != 8 ||
 		studentLessons[0].ClassName != "3e B" ||
 		studentLessons[0].SubjectName != "Mathématiques" ||
 		studentLessons[0].SchoolName != "Lycée test" ||
-		studentLessons[0].Room != "B12" {
+		studentLessons[0].Room != "B12" ||
+		studentLessons[1].ID != "" ||
+		studentLessons[1].Title != "Anglais" ||
+		studentLessons[1].StartsAt.Hour() != 11 ||
+		studentLessons[1].SubjectName != "Anglais" ||
+		studentLessons[1].Room != "A2" {
 		t.Fatalf("cours du jour élève inattendus: %+v, erreur=%v", studentLessons, err)
 	}
 	if len(studentToday.SyllabusItems) != 2 ||
