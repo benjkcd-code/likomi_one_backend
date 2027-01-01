@@ -164,17 +164,19 @@ func (r *Repository) ReadStudentAgenda(
 			expiresAt = &value
 		}
 		agenda.Events = append(agenda.Events, application.StudentAgendaEvent{
-			ID:        id,
-			Type:      "announcement",
-			ClassIDs:  classIDs,
-			Kind:      string(row.Kind),
-			Title:     row.Title,
-			Body:      row.Body,
-			StartsAt:  row.StartsAt.Time,
-			ExpiresAt: expiresAt,
-			CreatedAt: row.CreatedAt.Time,
-			Urgent:    row.Urgent,
-			Topics:    []application.StudentAgendaTopic{},
+			ID:          id,
+			Type:        "announcement",
+			ClassIDs:    classIDs,
+			Kind:        string(row.Kind),
+			Subject:     row.Subject,
+			TeacherName: row.TeacherName,
+			Title:       row.Title,
+			Body:        row.Body,
+			StartsAt:    row.StartsAt.Time,
+			ExpiresAt:   expiresAt,
+			CreatedAt:   row.CreatedAt.Time,
+			Urgent:      row.Urgent,
+			Topics:      []application.StudentAgendaTopic{},
 		})
 	}
 	sort.Slice(agenda.Events, func(i, j int) bool {
@@ -417,14 +419,25 @@ func (r *Repository) CreateTeacherAnnouncement(
 	if !allowed {
 		return "", application.ErrAgendaClassNotAssigned
 	}
+	queries := r.queries.WithTx(tx)
+	_, subjectUUID, err := r.authorizedAgendaSubject(
+		ctx,
+		queries,
+		teacherID,
+		input.ClassID,
+		input.SubjectID,
+	)
+	if err != nil {
+		return "", err
+	}
 
 	var startsAt pgtype.Timestamptz
 	if input.StartsAt != nil {
 		startsAt = pgtype.Timestamptz{Time: *input.StartsAt, Valid: true}
 	}
-	queries := r.queries.WithTx(tx)
 	row, err := queries.CreateTeacherNews(ctx, genere.CreateTeacherNewsParams{
 		AuthorUserID:    teacherUUID,
+		ClassSubjectID:  subjectUUID,
 		Kind:            genere.NewsKind(input.Kind),
 		Title:           input.Title,
 		Body:            input.Body,

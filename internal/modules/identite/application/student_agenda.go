@@ -35,21 +35,22 @@ type StudentAgendaTopic struct {
 }
 
 type StudentAgendaEvent struct {
-	ID        string
-	Type      string
-	ClassID   string
-	ClassIDs  []string
-	Kind      string
-	Subject   string
-	Title     string
-	Body      string
-	Summary   string
-	Material  string
-	StartsAt  time.Time
-	ExpiresAt *time.Time
-	CreatedAt time.Time
-	Urgent    bool
-	Topics    []StudentAgendaTopic
+	ID          string
+	Type        string
+	ClassID     string
+	ClassIDs    []string
+	Kind        string
+	Subject     string
+	TeacherName string
+	Title       string
+	Body        string
+	Summary     string
+	Material    string
+	StartsAt    time.Time
+	ExpiresAt   *time.Time
+	CreatedAt   time.Time
+	Urgent      bool
+	Topics      []StudentAgendaTopic
 }
 
 type StudentAgendaHomework struct {
@@ -176,6 +177,7 @@ type TeacherAssessmentInput struct {
 
 type TeacherAnnouncementInput struct {
 	ClassID              string
+	SubjectID            string
 	Kind                 string
 	Title                string
 	Body                 string
@@ -332,6 +334,7 @@ func (uc *CreateTeacherAnnouncement) Execute(
 	input.Title = strings.TrimSpace(input.Title)
 	input.Body = strings.TrimSpace(input.Body)
 	if !uuidPattern.MatchString(input.ClassID) ||
+		!uuidPattern.MatchString(input.SubjectID) ||
 		!validAnnouncementKind(input.Kind) ||
 		!longueurValide(input.Title, 1, maxAgendaTitle) ||
 		!longueurValide(input.Body, 1, maxAgendaBody) ||

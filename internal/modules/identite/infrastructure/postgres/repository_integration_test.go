@@ -1337,17 +1337,47 @@ func verifyStudentFeedAudit(
 		ctx,
 		teacherID,
 		application.SacDocumentInput{
-			Title:   "Document de classe",
-			Kind:    "cours",
-			ClassID: classID,
-			Content: "contenu initial",
+			Title:    "Document de classe",
+			Kind:     "cours",
+			ClassID:  classID,
+			Content:  "contenu initial",
+			FileName: "cours-test.pdf",
+			MimeType: "application/pdf",
+			Size:     1024,
 		},
-		"",
-		"",
-		false,
+		"class-documents-test",
+		"classes/"+classID+"/cours-test.pdf",
+		true,
 	)
 	if err != nil {
 		t.Fatalf("créer le document de classe: %v", err)
+	}
+	studentDocuments, err := repository.ListStudentClassDocuments(ctx, studentID, subjectID)
+	if err != nil || len(studentDocuments) != 1 ||
+		studentDocuments[0].ID != document.ID ||
+		studentDocuments[0].Title != "Document de classe" ||
+		studentDocuments[0].FileName != "cours-test.pdf" {
+		t.Fatalf("le document de classe doit apparaître sans association manuelle: documents=%+v erreur=%v",
+			studentDocuments, err)
+	}
+	studentFile, err := repository.GetStudentClassDocumentFile(
+		ctx, studentID, subjectID, document.ID,
+	)
+	if err != nil ||
+		studentFile.Bucket != "class-documents-test" ||
+		studentFile.Key != "classes/"+classID+"/cours-test.pdf" {
+		t.Fatalf("le fichier de classe direct doit être accessible: fichier=%+v erreur=%v",
+			studentFile, err)
+	}
+	foreignDocuments, err := repository.ListStudentClassDocuments(ctx, foreignStudentID, subjectID)
+	if err != nil || len(foreignDocuments) != 0 {
+		t.Fatalf("un élève étranger ne doit pas voir le document de classe: documents=%+v erreur=%v",
+			foreignDocuments, err)
+	}
+	if _, err := repository.GetStudentClassDocumentFile(
+		ctx, foreignStudentID, subjectID, document.ID,
+	); !errors.Is(err, application.ErrSacDocumentNotFound) {
+		t.Fatalf("un élève étranger ne doit pas télécharger le fichier de classe: %v", err)
 	}
 	if err := repository.UpdateSacDocumentText(
 		ctx, teacherID, document.ID, "contenu modifié", "métadonnées modifiées",
@@ -1440,7 +1470,8 @@ func verifyStudentFeedAudit(
 		ctx,
 		teacherID,
 		application.TeacherAnnouncementInput{
-			ClassID: classID, Kind: "general", Title: "Annonce à expirer",
+			ClassID: classID, SubjectID: subjectID,
+			Kind: "general", Title: "Annonce à expirer",
 			Body: "annonce de test", StartsAt: &startsAt, ToStudents: true,
 			DisplayDurationHours: 2,
 		},
@@ -1458,9 +1489,13 @@ func verifyStudentFeedAudit(
 		t.Fatalf("lire l'agenda avec l'annonce multi-classe: %v", err)
 	}
 	var announcementClassIDs []string
+	var announcementHasMetadata bool
 	for _, event := range agendaSnapshot.Events {
 		if event.ID == announcementID {
 			announcementClassIDs = event.ClassIDs
+			announcementHasMetadata = event.Subject != "" &&
+				event.TeacherName != "" &&
+				!event.CreatedAt.IsZero()
 		}
 	}
 	if len(announcementClassIDs) != 2 ||
@@ -1468,6 +1503,9 @@ func verifyStudentFeedAudit(
 		(announcementClassIDs[0] != classID && announcementClassIDs[1] != classID) ||
 		(announcementClassIDs[0] != secondClassID && announcementClassIDs[1] != secondClassID) {
 		t.Fatalf("les classes cibles de l'annonce sont incomplètes: %v", announcementClassIDs)
+	}
+	if !announcementHasMetadata {
+		t.Fatal("l'annonce de l'agenda doit inclure matière, professeur et date de publication")
 	}
 	var announcementTransitionCount int
 	if err := pool.QueryRow(ctx, `

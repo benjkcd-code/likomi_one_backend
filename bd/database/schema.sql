@@ -542,6 +542,7 @@ CREATE TABLE stored_documents (
 CREATE TABLE news (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     author_user_id uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    class_subject_id uuid REFERENCES class_subjects(id) ON DELETE SET NULL,
     kind news_kind NOT NULL DEFAULT 'general',
     title text NOT NULL,
     body text NOT NULL,

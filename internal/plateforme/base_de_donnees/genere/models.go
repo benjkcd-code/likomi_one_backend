@@ -633,6 +633,7 @@ type LoginCode struct {
 type News struct {
 	ID              pgtype.UUID
 	AuthorUserID    pgtype.UUID
+	ClassSubjectID  pgtype.UUID
 	Kind            NewsKind
 	Title           string
 	Body            string

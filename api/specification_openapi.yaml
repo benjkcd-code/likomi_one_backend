@@ -2876,9 +2876,10 @@ paths:
     get:
       summary: Liste les documents de classe partagés avec l'élève
       description: >
-        Ne renvoie que les documents de la matière demandée si l'élève a une
-        adhésion active, est destinataire du partage et que celui-ci n'a pas
-        expiré. Les documents sans fichier restent accessibles comme texte.
+        Renvoie les documents explicitement partagés pour cette matière selon
+        leurs destinataires et leur durée, ainsi que les documents téléversés
+        directement dans l'espace de la classe. Ces derniers sont accessibles
+        à tous les élèves actifs de la classe pour leurs matières.
       operationId: listStudentClassDocuments
       security:
         - bearerAuth: []
@@ -2948,8 +2949,11 @@ paths:
     get:
       summary: Ouvre un fichier de classe partagé avec l'élève
       description: >
-        Vérifie de nouveau l'adhésion, la matière, le destinataire et
-        l'expiration avant de rediriger vers une URL temporaire du stockage privé.
+        Vérifie de nouveau l'adhésion et l'accès au document, puis redirige
+        vers une URL temporaire du stockage privé. Les documents explicitement
+        partagés respectent leurs destinataires et leur durée; les documents
+        téléversés directement dans l'espace de classe sont accessibles aux
+        élèves actifs de cette classe.
       operationId: openStudentClassDocument
       security:
         - bearerAuth: []
@@ -5789,7 +5793,7 @@ components:
           type: array
           items:
             type: object
-            required: [id, class_ids, kind, title, body, starts_at, urgent]
+            required: [id, class_ids, kind, title, body, subject, teacher_name, starts_at, published_at, urgent]
             properties:
               id:
                 type: string
@@ -5807,7 +5811,16 @@ components:
                 type: string
               body:
                 type: string
+              subject:
+                type: string
+                description: Matière associée à l'annonce; vide pour les anciennes annonces sans matière.
+              teacher_name:
+                type: string
+                description: Nom de l'enseignant qui a publié l'annonce.
               starts_at:
+                type: string
+                format: date-time
+              published_at:
                 type: string
                 format: date-time
               expires_at:
@@ -6084,8 +6097,12 @@ components:
     CreationAnnonceProfesseur:
       type: object
       additionalProperties: false
-      required: [kind, title, body]
+      required: [subject_id, kind, title, body]
       properties:
+        subject_id:
+          type: string
+          format: uuid
+          description: Identifiant de la matière de la classe associée à cette note.
         kind:
           type: string
           enum: [room_change, test, administration, meeting, general, late, homework]

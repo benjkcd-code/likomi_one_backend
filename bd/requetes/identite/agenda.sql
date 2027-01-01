@@ -73,10 +73,11 @@ VALUES (
 
 -- name: CreateTeacherNews :one
 INSERT INTO news (
-    author_user_id, kind, title, body, urgent, updates_notebook, starts_at, expires_at
+    author_user_id, class_subject_id, kind, title, body, urgent, updates_notebook, starts_at, expires_at
 )
 VALUES (
     sqlc.arg('author_user_id'),
+    sqlc.arg('class_subject_id'),
     sqlc.arg('kind'),
     sqlc.arg('title'),
     sqlc.arg('body'),
@@ -195,11 +196,21 @@ SELECT DISTINCT
     news.title,
     news.body,
     news.urgent,
+    COALESCE(class_subjects.name, '')::text AS subject,
+    COALESCE(
+        NULLIF(
+            BTRIM(COALESCE(users.first_name, '') || ' ' || COALESCE(users.last_name, '')),
+            ''
+        ),
+        ''
+    )::text AS teacher_name,
     COALESCE(news.starts_at, news.created_at) AS starts_at,
     news.created_at,
     news.expires_at
 FROM news
 JOIN news_targets ON news_targets.news_id = news.id
+LEFT JOIN class_subjects ON class_subjects.id = news.class_subject_id
+LEFT JOIN users ON users.id = news.author_user_id
 WHERE (
     news_targets.user_id = sqlc.arg('student_user_id')
     OR news_targets.class_id IN (

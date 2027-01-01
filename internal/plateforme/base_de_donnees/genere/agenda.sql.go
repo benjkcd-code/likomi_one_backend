@@ -170,7 +170,7 @@ func (q *Queries) CreateTeacherHomework(ctx context.Context, arg CreateTeacherHo
 
 const createTeacherNews = `-- name: CreateTeacherNews :one
 INSERT INTO news (
-    author_user_id, kind, title, body, urgent, updates_notebook, starts_at, expires_at
+    author_user_id, class_subject_id, kind, title, body, urgent, updates_notebook, starts_at, expires_at
 )
 VALUES (
     $1,
@@ -180,14 +180,16 @@ VALUES (
     $5,
     $6,
     $7,
-    COALESCE($7, now())
-        + make_interval(hours => $8::integer)
+    $8,
+    COALESCE($8, now())
+        + make_interval(hours => $9::integer)
 )
 RETURNING id, kind, title, body, urgent, starts_at, created_at
 `
 
 type CreateTeacherNewsParams struct {
 	AuthorUserID    pgtype.UUID
+	ClassSubjectID  pgtype.UUID
 	Kind            NewsKind
 	Title           string
 	Body            string
@@ -210,6 +212,7 @@ type CreateTeacherNewsRow struct {
 func (q *Queries) CreateTeacherNews(ctx context.Context, arg CreateTeacherNewsParams) (CreateTeacherNewsRow, error) {
 	row := q.db.QueryRow(ctx, createTeacherNews,
 		arg.AuthorUserID,
+		arg.ClassSubjectID,
 		arg.Kind,
 		arg.Title,
 		arg.Body,
@@ -468,11 +471,21 @@ SELECT DISTINCT
     news.title,
     news.body,
     news.urgent,
+    COALESCE(class_subjects.name, '')::text AS subject,
+    COALESCE(
+        NULLIF(
+            BTRIM(COALESCE(users.first_name, '') || ' ' || COALESCE(users.last_name, '')),
+            ''
+        ),
+        ''
+    )::text AS teacher_name,
     COALESCE(news.starts_at, news.created_at) AS starts_at,
     news.created_at,
     news.expires_at
 FROM news
 JOIN news_targets ON news_targets.news_id = news.id
+LEFT JOIN class_subjects ON class_subjects.id = news.class_subject_id
+LEFT JOIN users ON users.id = news.author_user_id
 WHERE (
     news_targets.user_id = $1
     OR news_targets.class_id IN (
@@ -495,15 +508,17 @@ type ListStudentAgendaNewsParams struct {
 }
 
 type ListStudentAgendaNewsRow struct {
-	ID        pgtype.UUID
-	ClassIds  []pgtype.UUID
-	Kind      NewsKind
-	Title     string
-	Body      string
-	Urgent    bool
-	StartsAt  pgtype.Timestamptz
-	CreatedAt pgtype.Timestamptz
-	ExpiresAt pgtype.Timestamptz
+	ID          pgtype.UUID
+	ClassIds    []pgtype.UUID
+	Kind        NewsKind
+	Title       string
+	Body        string
+	Urgent      bool
+	Subject     string
+	TeacherName string
+	StartsAt    pgtype.Timestamptz
+	CreatedAt   pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
 }
 
 func (q *Queries) ListStudentAgendaNews(ctx context.Context, arg ListStudentAgendaNewsParams) ([]ListStudentAgendaNewsRow, error) {
@@ -522,6 +537,8 @@ func (q *Queries) ListStudentAgendaNews(ctx context.Context, arg ListStudentAgen
 			&i.Title,
 			&i.Body,
 			&i.Urgent,
+			&i.Subject,
+			&i.TeacherName,
 			&i.StartsAt,
 			&i.CreatedAt,
 			&i.ExpiresAt,

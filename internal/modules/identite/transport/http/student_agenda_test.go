@@ -118,6 +118,7 @@ func TestStudentAgendaHTTPReturnsISOWeekForFlutter(t *testing.T) {
 	scheduledAt := time.Date(2026, 11, 20, 8, 0, 0, 0, location)
 	assignedAt := time.Date(2026, 11, 18, 8, 0, 0, 0, location)
 	noteStartsAt := time.Date(2026, 11, 17, 9, 15, 0, 0, location)
+	notePublishedAt := noteStartsAt.Add(-time.Hour)
 	noteExpiresAt := noteStartsAt.Add(7 * 24 * time.Hour)
 	agenda := &studentAgendaListerStub{agenda: application.StudentAgenda{
 		Events: []application.StudentAgendaEvent{
@@ -138,23 +139,29 @@ func TestStudentAgendaHTTPReturnsISOWeekForFlutter(t *testing.T) {
 				}},
 			},
 			{
-				ID:        "00000000-0000-4000-8000-000000000001",
-				Type:      "announcement",
-				ClassIDs:  []string{httpTestClassID},
-				Kind:      "late",
-				Title:     "Je serai en retard",
-				Body:      "J’arrive dans 15 minutes.",
-				StartsAt:  noteStartsAt,
-				ExpiresAt: &noteExpiresAt,
+				ID:          "00000000-0000-4000-8000-000000000001",
+				Type:        "announcement",
+				ClassIDs:    []string{httpTestClassID},
+				Kind:        "late",
+				Subject:     "Mathématiques",
+				TeacherName: "Mme Malonga",
+				Title:       "Je serai en retard",
+				Body:        "J’arrive dans 15 minutes.",
+				StartsAt:    noteStartsAt,
+				CreatedAt:   notePublishedAt,
+				ExpiresAt:   &noteExpiresAt,
 			},
 			{
-				ID:       "00000000-0000-4000-8000-000000000002",
-				Type:     "announcement",
-				ClassIDs: []string{},
-				Kind:     "homework",
-				Title:    "Devoir",
-				Body:     "Lire le chapitre 2.",
-				StartsAt: noteStartsAt,
+				ID:          "00000000-0000-4000-8000-000000000002",
+				Type:        "announcement",
+				ClassIDs:    []string{},
+				Kind:        "homework",
+				Subject:     "Mathématiques",
+				TeacherName: "Mme Malonga",
+				Title:       "Devoir",
+				Body:        "Lire le chapitre 2.",
+				StartsAt:    noteStartsAt,
+				CreatedAt:   notePublishedAt,
 			},
 		},
 		Homework: []application.StudentAgendaHomework{{
@@ -215,13 +222,16 @@ func TestStudentAgendaHTTPReturnsISOWeekForFlutter(t *testing.T) {
 			} `json:"topics"`
 		} `json:"tests"`
 		Announcements []struct {
-			ClassIDs  []string `json:"class_ids"`
-			ID        string   `json:"id"`
-			Kind      string   `json:"kind"`
-			Title     string   `json:"title"`
-			Body      string   `json:"body"`
-			StartsAt  string   `json:"starts_at"`
-			ExpiresAt *string  `json:"expires_at"`
+			ClassIDs    []string `json:"class_ids"`
+			ID          string   `json:"id"`
+			Kind        string   `json:"kind"`
+			Title       string   `json:"title"`
+			Body        string   `json:"body"`
+			Subject     string   `json:"subject"`
+			TeacherName string   `json:"teacher_name"`
+			StartsAt    string   `json:"starts_at"`
+			PublishedAt string   `json:"published_at"`
+			ExpiresAt   *string  `json:"expires_at"`
 		} `json:"announcements"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
@@ -258,6 +268,9 @@ func TestStudentAgendaHTTPReturnsISOWeekForFlutter(t *testing.T) {
 		body.Announcements[0].Kind != "late" ||
 		body.Announcements[0].Title != "Je serai en retard" ||
 		body.Announcements[0].Body != "J’arrive dans 15 minutes." ||
+		body.Announcements[0].Subject != "Mathématiques" ||
+		body.Announcements[0].TeacherName != "Mme Malonga" ||
+		body.Announcements[0].PublishedAt != notePublishedAt.Format(time.RFC3339Nano) ||
 		body.Announcements[0].ExpiresAt == nil ||
 		*body.Announcements[0].ExpiresAt != noteExpiresAt.Format(time.RFC3339Nano) ||
 		body.Announcements[1].Kind != "homework" ||
@@ -434,7 +447,7 @@ func TestTeacherAnnouncementHTTPParsesRecipientsAndDuration(t *testing.T) {
 	request := httptest.NewRequest(
 		stdhttp.MethodPost,
 		"/api/v1/teachers/classes/"+httpTestClassID+"/announcements",
-		strings.NewReader(`{"kind":"late","title":"Je serai en retard","body":"J'arrive bientôt.","target_students":false,"target_parents":true,"duration_hours":168}`),
+		strings.NewReader(`{"subject_id":"`+httpTestCourseID+`","kind":"late","title":"Je serai en retard","body":"J'arrive bientôt.","target_students":false,"target_parents":true,"duration_hours":168}`),
 	)
 	request.Header.Set("Content-Type", "application/json")
 	routeContext := chi.NewRouteContext()
@@ -451,6 +464,7 @@ func TestTeacherAnnouncementHTTPParsesRecipientsAndDuration(t *testing.T) {
 	if response.Code != stdhttp.StatusCreated ||
 		service.calls != 1 ||
 		service.input.Kind != "late" ||
+		service.input.SubjectID != httpTestCourseID ||
 		service.input.ToStudents ||
 		!service.input.ToParents ||
 		service.input.DisplayDurationHours != 168 {
@@ -467,7 +481,7 @@ func TestTeacherAnnouncementHTTPDefaultsLegacyRecipientsAndDuration(t *testing.T
 	request := httptest.NewRequest(
 		stdhttp.MethodPost,
 		"/api/v1/teachers/classes/"+httpTestClassID+"/announcements",
-		strings.NewReader(`{"kind":"general","title":"Info","body":"Texte"}`),
+		strings.NewReader(`{"subject_id":"`+httpTestCourseID+`","kind":"general","title":"Info","body":"Texte"}`),
 	)
 	request.Header.Set("Content-Type", "application/json")
 	routeContext := chi.NewRouteContext()

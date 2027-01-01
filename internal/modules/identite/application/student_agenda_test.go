@@ -268,6 +268,7 @@ func TestCreateTeacherAssessmentAndAnnouncementValidate(t *testing.T) {
 		teacherPrincipal(),
 		TeacherAnnouncementInput{
 			ClassID:              agendaClassID,
+			SubjectID:            agendaSubjectID,
 			Kind:                 "general",
 			Title:                "Information",
 			Body:                 "Texte",
@@ -277,6 +278,9 @@ func TestCreateTeacherAssessmentAndAnnouncementValidate(t *testing.T) {
 	); err != nil {
 		t.Fatalf("annonce valide refusée: %v", err)
 	}
+	if writer.announcement.SubjectID != agendaSubjectID {
+		t.Fatalf("la matière de l'annonce n'a pas été conservée: %+v", writer.announcement)
+	}
 	if broadcaster.calls != 1 || broadcaster.classID != agendaClassID {
 		t.Fatalf("annonce non diffusée à la classe: %+v", broadcaster)
 	}
@@ -285,6 +289,7 @@ func TestCreateTeacherAssessmentAndAnnouncementValidate(t *testing.T) {
 		teacherPrincipal(),
 		TeacherAnnouncementInput{
 			ClassID:              agendaClassID,
+			SubjectID:            agendaSubjectID,
 			Kind:                 "late",
 			Title:                "Je serai en retard",
 			Body:                 "J'arrive dans 10 minutes.",
@@ -302,6 +307,7 @@ func TestCreateTeacherAssessmentAndAnnouncementValidate(t *testing.T) {
 	for _, invalid := range []TeacherAnnouncementInput{
 		{
 			ClassID:              agendaClassID,
+			SubjectID:            agendaSubjectID,
 			Kind:                 "general",
 			Title:                "Information",
 			Body:                 "Texte",
@@ -309,11 +315,20 @@ func TestCreateTeacherAssessmentAndAnnouncementValidate(t *testing.T) {
 		},
 		{
 			ClassID:              agendaClassID,
+			SubjectID:            agendaSubjectID,
 			Kind:                 "general",
 			Title:                "Information",
 			Body:                 "Texte",
 			ToStudents:           true,
 			DisplayDurationHours: 72,
+		},
+		{
+			ClassID:              agendaClassID,
+			Kind:                 "general",
+			Title:                "Information",
+			Body:                 "Texte",
+			ToStudents:           true,
+			DisplayDurationHours: 24,
 		},
 	} {
 		if _, err := announcementService.Execute(

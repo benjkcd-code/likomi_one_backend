@@ -107,14 +107,17 @@ type studentAgendaWeekTestResponse struct {
 }
 
 type studentAgendaWeekAnnouncementResponse struct {
-	ID        string   `json:"id"`
-	ClassIDs  []string `json:"class_ids"`
-	Kind      string   `json:"kind"`
-	Title     string   `json:"title"`
-	Body      string   `json:"body"`
-	StartsAt  string   `json:"starts_at"`
-	ExpiresAt *string  `json:"expires_at"`
-	Urgent    bool     `json:"urgent"`
+	ID          string   `json:"id"`
+	ClassIDs    []string `json:"class_ids"`
+	Kind        string   `json:"kind"`
+	Title       string   `json:"title"`
+	Body        string   `json:"body"`
+	Subject     string   `json:"subject"`
+	TeacherName string   `json:"teacher_name"`
+	StartsAt    string   `json:"starts_at"`
+	PublishedAt string   `json:"published_at"`
+	ExpiresAt   *string  `json:"expires_at"`
+	Urgent      bool     `json:"urgent"`
 }
 
 type studentAgendaWeekResponse struct {
@@ -361,14 +364,17 @@ func studentAgendaWeek(
 			response.Announcements = append(
 				response.Announcements,
 				studentAgendaWeekAnnouncementResponse{
-					ID:        event.ID,
-					ClassIDs:  classIDs,
-					Kind:      event.Kind,
-					Title:     event.Title,
-					Body:      event.Body,
-					StartsAt:  startsAt.Format(time.RFC3339Nano),
-					ExpiresAt: expiresAt,
-					Urgent:    event.Urgent,
+					ID:          event.ID,
+					ClassIDs:    classIDs,
+					Kind:        event.Kind,
+					Title:       event.Title,
+					Body:        event.Body,
+					Subject:     event.Subject,
+					TeacherName: event.TeacherName,
+					StartsAt:    startsAt.Format(time.RFC3339Nano),
+					PublishedAt: event.CreatedAt.In(location).Format(time.RFC3339Nano),
+					ExpiresAt:   expiresAt,
+					Urgent:      event.Urgent,
 				},
 			)
 			continue
@@ -627,6 +633,7 @@ func NewTeacherAssessmentHandler(
 }
 
 type teacherAnnouncementRequest struct {
+	SubjectID       string  `json:"subject_id"`
 	Kind            string  `json:"kind"`
 	Title           string  `json:"title"`
 	Body            string  `json:"body"`
@@ -686,6 +693,7 @@ func NewTeacherAnnouncementHandler(
 		}
 		id, err := service.Execute(r.Context(), principal, application.TeacherAnnouncementInput{
 			ClassID:              chi.URLParam(r, "classId"),
+			SubjectID:            request.SubjectID,
 			Kind:                 request.Kind,
 			Title:                request.Title,
 			Body:                 request.Body,
